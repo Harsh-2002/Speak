@@ -11,8 +11,7 @@ preserve the public contract and privacy properties.
 
 - `ui/` — Go server (`main.go`), tests, static browser assets, romanization notice
 - `single/run.sh` — starts Cohere (:8080), Maya (:8081) and UI (:3000), health-gates engines, stops siblings on failure
-- `Dockerfile.single` — application image (Go UI + both engine runtimes)
-- `Dockerfile` — optional base CrispASR engine image; build context needs the external CPU build
+- `Dockerfile` — multi-stage application image (Go UI + CrispASR-based engine runtime)
 - `compose.yaml` — one-service deployment template (`stt`)
 - `docs/RUNBOOK.md` — detailed operations, API, models, benchmarks, limitations
 - `licenses/`, `ui/GOMANIZE-NOTICE.md`, `ui/static/OFL*.txt` — third-party attribution
@@ -33,7 +32,7 @@ git diff --check
 If you changed the image, also run:
 
 ```bash
-docker build --network host -t l3b/stt:<version> -f Dockerfile.single .
+docker build --network host -t speak:<version> .
 ```
 
 Run the built container against pinned read-only models and verify health and representative
@@ -47,19 +46,20 @@ or secrets to Git, build layers, tests, logs or chat.
   `language=en`. Do not resurrect `/v1/audio/transcriptions`.
 - Cohere supports its 14-language list; Maya is Hindi/Hinglish only. Missing/legacy/
   incompatible Maya language values fall back to `hi`.
-- `POST /api/transcribe` is the public browser route and remains unauthenticated by owner
-  request, protected by queue/per-IP/global limits and upload checks. Keep the keyed route
+- `POST /api/transcribe` is the public browser route and remains public by design, protected by queue/per-IP/global limits and upload checks. Keep the keyed route
   authenticated; engine listeners stay loopback-only and management paths stay closed.
 - Preserve model-specific language persistence and migration, Roman Hinglish output,
   browser-only history, copy/history behavior and the self-hosted fonts.
 - Never expose `/v1/models`, `/inference`, `/load`, `/backends`, engine ports or secrets
-  through the public UI/Caddy.
+  through the public UI or reverse proxy.
 
 ## Runtime and security constraints
 
-- Models are mounted read-only under `/data/apps/asr/models`; keep their checksums pinned.
-- Current deployment lives on the Homelab host at `/srv/compose/asr`; Caddy and DNS are
-  managed in the Homelab repo. Follow `docs/RUNBOOK.md` for deployment and model notes.
+- Models are mounted read-only under `/var/lib/speak/models`; keep their checksums pinned.
+- Deployment-specific host paths, reverse-proxy config and DNS are kept outside this
+  repository; the examples here are generic. Follow `docs/RUNBOOK.md` for deployment and
+  model notes. The `crispasr:0.8.57-cpu` CrispASR base image is an external prerequisite;
+  the repo has one application Dockerfile.
 - The container is read-only, non-root (UID 10001), capability-dropped, and limited to
   2 GiB memory, 1 GiB `/tmp`, and 448 pids. Keep both engines on loopback.
 - Do not commit credentials, `.env` files, `secrets.env`, audio, transcripts or model
@@ -67,8 +67,7 @@ or secrets to Git, build layers, tests, logs or chat.
 
 ## Release checklist
 
-1. Update version strings consistently in `Dockerfile.single`, `ui/Dockerfile` and
-   `compose.yaml`.
+1. Update version strings consistently in `Dockerfile` and `compose.yaml`.
 2. Run all required checks above.
 3. Build and smoke-test the image with both models and the keyed and browser routes.
 4. Update `README.md`/`docs/RUNBOOK.md` and any checksum/version references.

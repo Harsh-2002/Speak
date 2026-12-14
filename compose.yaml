@@ -1,7 +1,7 @@
-name: asr
+name: speak
 services:
   stt:
-    image: l3b/stt:1.7.4
+    image: speak:1.7.4
     pull_policy: never
     container_name: stt
     restart: unless-stopped
@@ -17,19 +17,19 @@ services:
       MAX_AUDIO_SECONDS: "600"
       GLOBAL_REQUESTS_PER_HOUR: "60"
       APP_VERSION: "1.7.4"
-      CRISPASR_API_KEYS: ${L3B_ASR_UI_CRISPASR_API_KEYS}
-      ASR_API_KEY: ${L3B_ASR_UI_ASR_API_KEY}
+      CRISPASR_API_KEYS: ${SPEAK_ENGINE_API_KEYS}
+      ASR_API_KEY: ${SPEAK_UI_API_KEY}
     mem_limit: 2g
     memswap_limit: 2g
     pids_limit: 448
     tmpfs:
       - /tmp:size=1g,mode=1777
     volumes:
-      - /data/apps/asr/models:/models:ro
+      - ${SPEAK_MODELS_DIR:-/var/lib/speak/models}:/models:ro
     expose:
       - "3000"
     networks:
-      - l3b
+      - proxy
     healthcheck:
       test: [CMD, /opt/stt/asr-ui, --healthcheck]
       interval: 30s
@@ -45,5 +45,5 @@ services:
       com.centurylinklabs.watchtower.enable: "false"
 
 networks:
-  l3b:
+  proxy:
     external: true

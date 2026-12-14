@@ -26,7 +26,7 @@ Browser UI / API client
 
 - The Go UI is the only ingress. Both model engines listen only on container loopback.
 - Browser history lives in IndexedDB; no server-side transcript store.
-- Models are mounted read-only from `/data/apps/asr/models`; they are not in this repo.
+- Models are mounted read-only from `/var/lib/speak/models`; they are not in this repo.
 - The supervised layout (`single/run.sh`) starts both engines, waits for health, then
   starts the UI. If any process exits, the container stops and Docker restarts it.
 
@@ -62,7 +62,7 @@ dataset notes and model conversion details.
 ### Keyed transcription endpoint
 
 ```text
-POST https://stt.l3b.cc.cd/v1/transcribe
+POST https://speak.example.com/v1/transcribe
 Authorization: Bearer <key>
 Content-Type: multipart/form-data
 ```
@@ -80,7 +80,7 @@ Maya returns Roman-script output. Maya English is not offered; use Cohere. The o
 `/v1/audio/transcriptions` endpoint is removed. Engine management paths are not exposed.
 
 ```bash
-curl -s https://stt.l3b.cc.cd/v1/transcribe \
+curl -s https://speak.example.com/v1/transcribe \
   -H "Authorization: Bearer $STT_API_KEY" \
   -F "file=@voice-note.m4a" \
   -F "model=cohere" \
@@ -89,7 +89,7 @@ curl -s https://stt.l3b.cc.cd/v1/transcribe \
 ```
 
 ```bash
-curl -s https://stt.l3b.cc.cd/v1/transcribe \
+curl -s https://speak.example.com/v1/transcribe \
   -H "Authorization: Bearer $STT_API_KEY" \
   -F "file=@voice-note.m4a" \
   -F "model=maya" \
@@ -110,12 +110,14 @@ For an Apple Shortcut, add a `Choose from Menu` after recording:
 - `Hinglish / Hindi` → `model=maya`, `language=hinglish`
 
 Both branches post to `/v1/transcribe` with `response_format=text` and copy the returned
-text. Failed or missing auth returns 401; use a dedicated phone key from the vault.
+text. Failed or missing auth returns 401; use a dedicated key from your password manager.
 
 ## Build and test
 
-Requirements: Go 1.27+, Node (for `node --check`), Bash, Docker with the CrispASR base
-image, and the model files present on the host.
+Requirements: Go 1.27+, Node (for `node --check`), Bash, Docker with a local
+`crispasr:0.8.57-cpu` CrispASR CPU base image, and the model files present on the host.
+The base image is an external prerequisite; the repository has one application
+Dockerfile and does not include CrispASR binaries or model weights.
 
 ```bash
 # UI tests and checks
@@ -126,25 +128,23 @@ cd ..
 node --check ui/static/app.js
 bash -n single/run.sh
 
-# Application image (engine base image must exist locally)
-docker build --network host -t l3b/stt:1.7.4 -f Dockerfile.single .
-
-# Optional base engine image (context contains the CrispASR CPU build)
-docker build --network host -t l3b/asr:0.8.57-2 -f Dockerfile /data/apps/asr/build
+# Application image (CrispASR base image must exist locally)
+docker build --network host -t speak:1.7.4 .
 ```
 
 ## Deployment
 
-The `compose.yaml` template runs one service (`stt`) on the external `l3b` network,
-mounts `/data/apps/asr/models:/models:ro`, and reads two runtime secrets:
+The `compose.yaml` template runs one service (`stt`) on an external `proxy` network,
+mounts `${SPEAK_MODELS_DIR:-/var/lib/speak/models}:/models:ro`, and reads two runtime
+secrets:
 
 ```dotenv
-L3B_ASR_UI_CRISPASR_API_KEYS=<comma-separated 64-hex engine keys>
-L3B_ASR_UI_ASR_API_KEY=<64-hex UI upstream key>
+SPEAK_ENGINE_API_KEYS=<comma-separated 64-hex engine keys>
+SPEAK_UI_API_KEY=<64-hex UI upstream key>
 ```
 
-Copy `.env.example` to a protected `.env` or pass an env file; never commit it. The
-production host uses `/srv/compose/asr/docker-compose.yaml`, `scripts/stack` from the
-Homelab repo, and Caddy at `stt.l3b.cc.cd`. See the runbook for host-specific procedures.
+Copy `.env.example` to a protected `.env` or pass an env file; never commit it. Deploy
+behind your own reverse proxy at `speak.example.com` (dummy URL; replace it with your
+domain). Host-specific deployment details are intentionally kept outside this repository.
 
-Current deployed image: `l3b/stt:1.7.4` (see Dockerfiles/Compose for the version).
+Image version: `speak:1.7.4` (see `Dockerfile`/`compose.yaml`).

@@ -1,24 +1,24 @@
 # Speak operations runbook
 
-Canonical runbook for the standalone Speak repository. The Homelab repo keeps the active
-Compose stack, Caddy routes and architecture inventory.
+Canonical runbook for the standalone Speak repository. Deployment-specific reverse-proxy,
+DNS and host configuration is kept outside this repository.
 
 CPU-only speech-to-text with a public voice-notes UI and one keyed direct API. One native
 Compose container runs the UI and both model engines; no GPU dependency.
 
-- UI: `https://stt.l3b.cc.cd` (public, no login, rate-limited)
-- Direct API: `POST https://stt.l3b.cc.cd/v1/transcribe` (public, Bearer key required; `model=cohere` default or `model=maya`)
-- Stack: native Compose at `/srv/compose/asr` · one `stt` container running the UI and both
+- UI: `https://speak.example.com` (public, no login, rate-limited)
+- Direct API: `POST https://speak.example.com/v1/transcribe` (public, Bearer key required; `model=cohere` default or `model=maya`)
+- Stack: native Compose at `/opt/speak` · one `stt` container running the UI and both
   engines on container loopback (`127.0.0.1:8080` Cohere, `127.0.0.1:8081` Maya)
-- Image: `l3b/stt:1.7.4` (`sha256:5e8f82b9c6b9d4080f4c5415f50b4f89e4f29d8f29e575a5a0ffdf7bea0e2ec2`),
-  built on `l3b/asr:0.8.57-2` with a static UI binary and a small shell supervisor
+- Image: `speak:1.7.4` (`sha256:5e8f82b9c6b9d4080f4c5415f50b4f89e4f29d8f29e575a5a0ffdf7bea0e2ec2`),
+  built on `crispasr:0.8.57-cpu` with a static UI binary and a small shell supervisor
 - Runtime: CrispASR 0.8.57 CPU build, `cohere_v2` and `qwen3` backends
 - Models: `CohereLabs/cohere-transcribe-2.0-nano` (Q4_K, 271 MiB) and
   `maya-research/maya-transcribe` converted to F16 GGUF and quantized to Q4_K (602 MiB).
   Both Apache 2.0.
-- Data: `/data/apps/asr/models` (read-only in the container). API keys are interpolated by
-  Compose from `/srv/compose/asr/secrets.env` (`L3B_ASR_UI_CRISPASR_API_KEYS`,
-  comma-separated; `L3B_ASR_UI_ASR_API_KEY` is the UI proxy's upstream key).
+- Data: `/var/lib/speak/models` (read-only in the container). API keys are interpolated by
+  Compose from `/opt/speak/secrets.env` (`SPEAK_ENGINE_API_KEYS`,
+  comma-separated; `SPEAK_UI_API_KEY` is the UI proxy's upstream key).
   Old Portainer-layout env files were removed during cleanup.
 - No server-side transcript state; history is IndexedDB in each browser only.
 
@@ -146,7 +146,7 @@ worker rejects `hi`; Maya never returns Devanagari by default.
 
 ## Web UI
 
-`https://stt.l3b.cc.cd/` is the public voice-notes interface. It has no login. There is no
+`https://speak.example.com/` is the public voice-notes interface. It has no login. There is no
 private `asr` hostname or UI.
 
 - No site header, footer, brand bar, or persistent privacy line. One scrolling transcript
@@ -184,7 +184,7 @@ private `asr` hostname or UI.
   polite live region; the per-second timer is not announced.
 - When reading older notes, a `Latest` pill returns to the bottom of the chronological
   feed. It hides while a toast is showing and returns after the toast clears.
-- Public aggregate stats live at `https://stt.l3b.cc.cd/stats` with a JSON backing at
+- Public aggregate stats live at `https://speak.example.com/stats` with a JSON backing at
   `/api/stats`: queue, success rate, p95 latency, uptime, traffic and rejections,
   queue/processing/end-to-end percentiles, audio minutes, container resources, and a
   30-minute series. Container memory/CPU are combined; the per-process engine row reflects
@@ -202,24 +202,20 @@ allowlist for the UI, `/api/*`, `/stats*`, and `POST /v1/transcribe` for the pho
 Shortcut. The browser routes are free/public and rate-limited even if called by a
 script. All other `/v1/*`, `/health`, `/inference*`, `/backends`, `/load`, and engine
 management paths are not routed on `stt`; the engines listen only on container loopback.
-`asr.l3b.cc.cd` has no Caddy block and its public DNS record was removed on 14 December
-2026. A generic internal wildcard may still resolve the name, but no STT service exists
-there.
+No separate API hostname is routed; only the UI host is published.
 
 ## Deployment
 
 Build and deploy through native Compose:
 
 ```bash
-docker build --network host -t l3b/stt:1.7.4 \
-  -f Dockerfile.single .
-sudo cp compose.yaml /srv/compose/asr/docker-compose.yaml
-scripts/stack config asr
-scripts/stack up asr stt
+docker build --network host -t speak:1.7.4 .
+sudo cp compose.yaml /opt/speak/docker-compose.yaml
+docker compose -f /opt/speak/docker-compose.yaml config
+docker compose -f /opt/speak/docker-compose.yaml up -d
 ```
 
-The engine base image `l3b/asr:0.8.57-2` must exist locally; rebuild it with
-`Dockerfile` and `/data/apps/asr/build` if needed.
+The engine base image `crispasr:0.8.57-cpu` is an external prerequisite and must exist locally. The repository has one application `Dockerfile`; CrispASR binaries and model weights are not in the repo.
 
 The supervisor starts Cohere on `127.0.0.1:8080` and Maya on `127.0.0.1:8081`, waits for
 both health endpoints, then starts the UI on `0.0.0.0:3000` (the only exposed port). If
@@ -238,18 +234,18 @@ stopped the container with status 143; Docker restarted it and `/api/health` was
 again in about 6 seconds.
 
 Rollback backups and previous images were removed on 14 December; deployment state is
-kept under `/srv/compose/asr` and `/data/apps/asr`.
+kept under `/opt/speak` and `/var/lib/speak`.
 
-If the ASR key is rotated, update `/srv/compose/asr/secrets.env` and recreate the one
-service with `scripts/stack up asr stt`. The previous key list is not re-read by
+If the ASR key is rotated, update `/opt/speak/secrets.env` and recreate the one
+service with `docker compose -f /opt/speak/docker-compose.yaml up -d`. The previous key list is not re-read by
 `restart`.
 
 ## API
 
 Transcription on `/v1/transcribe` requires a Bearer key from
-`L3B_ASR_UI_CRISPASR_API_KEYS` in `/srv/compose/asr/secrets.env` (comma-separated, 32
+`SPEAK_ENGINE_API_KEYS` in `/opt/speak/secrets.env` (comma-separated, 32
 random bytes each, never committed). The web UI uses `/api/transcribe`, which is
-unauthenticated by owner request and protected by the queue, per-IP rate limit, and
+public by design and protected by the queue, per-IP rate limit, and
 upload-size checks; the UI inserts the upstream key server-side.
 
 | Path | Auth | Purpose |
@@ -265,14 +261,14 @@ upload-size checks; the UI inserts the upstream key server-side.
 
 ```bash
 # Cohere (missing model is also Cohere)
-curl -s https://stt.l3b.cc.cd/v1/transcribe \
+curl -s https://speak.example.com/v1/transcribe \
   -H "Authorization: Bearer $CRISPASR_API_KEY" \
   -F "file=@meeting.wav" \
   -F "model=cohere" \
   -F "response_format=json"
 
 # Maya Hinglish / Hindi (Roman output)
-curl -s https://stt.l3b.cc.cd/v1/transcribe \
+curl -s https://speak.example.com/v1/transcribe \
   -H "Authorization: Bearer $CRISPASR_API_KEY" \
   -F "file=@voice-note.m4a" \
   -F "model=maya" \
@@ -298,7 +294,7 @@ aggregate throughput gain on this CPU.
 ### Limits and behavior
 
 - The public UI caps uploads at 64 MB / 10 minutes. The proxy probes duration with
-  `ffprobe` before queueing. The keyed `/v1` path is capped at 20 MB by Caddy and still
+  `ffprobe` before queueing. The keyed `/v1` path is capped at 20 MB by the reverse proxy and still
   benefits from the engine's own limits. The container `/tmp` is a 1 GB tmpfs; ffmpeg
   temp files are removed after each request. The UI stages at most 70 MB while
   normalizing the multipart body.
@@ -310,26 +306,24 @@ aggregate throughput gain on this CPU.
 - No native streaming and no speaker diarization. Word timestamps are supported by the
   model/runtime; this deployment returns text/segment timestamps, not per-word karaoke.
 - CPU-only by design; do not add a GPU device to this stack.
-- The public UI has no login by design. Caddy exposes UI/static and `/api/*` on `stt`, plus
+- The public UI has no login by design. The reverse proxy exposes UI/static and `/api/*` on `stt`, plus
   exactly one keyed transcription endpoint. Never route any other `/v1/*`, `/inference`, `/load`,
   `/backends`, or management path onto `stt`.
 
 ## Public keyed endpoint for the phone Shortcut (13 December 2026)
 
-Owner-approved so an iPhone Shortcut can transcribe from anywhere without WireGuard (the
-OpenCode iOS composer mic is on-device and cannot use this service). Live Caddy handler
-`@stt_keyed` on `stt.l3b.cc.cd`, before the public UI handler: only
-`POST /v1/transcribe`; other methods get 405; a request without an
-`Authorization: Bearer` header gets 401 at Caddy and never reaches the UI; the body is
-capped at 20 MB; the UI validates the model, forwards the header to the selected engine,
-and the engine still validates the key. Every other path on `stt` is unchanged. There is no Caddy rate limit (the build
-has no such module), so the key is the control. The phone has its own key, stored in
-1Password (HomeLab vault, item `ASR phone key (voice Shortcut)`), so it can be revoked
+Designed so an iPhone Shortcut can transcribe from anywhere without a VPN. The reverse
+proxy routes only `POST /v1/transcribe` on `speak.example.com` before the public UI
+handler: other methods get 405; a request without an `Authorization: Bearer` header gets
+401 at the proxy and never reaches the UI; the body is capped at 20 MB; the UI validates
+the model, forwards the header to the selected engine, and the engine still validates the
+key. Every other path on `stt` is unchanged. There is no proxy-level rate limit, so the key
+is the control. Use a dedicated key from your password manager so it can be revoked
 without touching the UI proxy or other clients.
 
 Shortcut with a model menu: Record Audio (finish on tap) -> **Choose from Menu**
 (`English`, `Hinglish / Hindi`) -> Get Contents of URL
-(`POST https://stt.l3b.cc.cd/v1/transcribe`, header
+(`POST https://speak.example.com/v1/transcribe`, header
 `Authorization: Bearer <key>`, form fields `file` = recording, `response_format` = `text`).
 
 - English: `model=cohere`, `language=en`.
@@ -340,22 +334,20 @@ The menu is one extra tap and is reliable. Automatic audio language detection is
 by the current stack; it would need a separate LID model and would still need a fallback.
 A 14 s Cohere clip returns in about 1 s; Maya Hinglish is slower (about 5–6 s for 7.8 s).
 
-Revoke: remove that key from the list in `secrets.env`, recreate `stt`, and delete the
-1Password item. Roll back the exposure: remove the `@stt_keyed` block from the live
-Caddyfile and run
-`docker exec caddy caddy reload --config /etc/caddy/Caddyfile`.
+Revoke: remove that key from the list in your env file, recreate `stt`, and delete the
+password-manager entry. Disable the keyed route in your reverse proxy to remove the
+exposure.
 
 Verified 14 December 2026 on the one-container deployment: 200 with keyed Cohere M4A on
 `/v1/transcribe`, 200 with keyed Maya Hinglish (JSON and text), 400 for keyed Maya
 English, 401 for
 missing/wrong key, 405 for GET, 404 for other `/v1` paths through the UI, 403 for
 `/v1/models` and `/backends` on the public host, `stt` UI 200, both engines healthy. The
-real iPhone Shortcut remains the owner's final check.
+the real iPhone Shortcut remains a manual final check.
 
 ## Files
 
-- `Dockerfile` — Debian slim + CrispASR CPU binary + ffmpeg
-- `Dockerfile.single` — combined UI + both engines image
+- `Dockerfile` — multi-stage UI + CrispASR runtime image
 - `single/run.sh` — three-process supervisor (Cohere, Maya, UI)
 - `compose.yaml` — one-service native Compose stack (`stt`)
 - `ui/main.go` — static server, duration probe, key-injecting proxy,
@@ -364,8 +356,7 @@ real iPhone Shortcut remains the owner's final check.
 - `ui/GOMANIZE-NOTICE.md` — romanizer attribution and licenses
 - `ui/static/` — main UI plus `stats.html`, `stats.css`, `stats.js`, and
   the Noto Devanagari subset
-- `ui/Dockerfile` — standalone UI image for development
-- `infrastructure/l3b/Caddyfile` — public UI plus one keyed API route
+- External reverse-proxy config — public UI plus one keyed API route
 
 ## Updating
 
@@ -373,29 +364,28 @@ Model update:
 
 1. Download the replacement GGUF from `cstr/cohere-transcribe-2.0-nano-GGUF` (or the
    upstream Cohere repo), verify its SHA-256 against the Hugging Face LFS OID, and place
-   it at `/data/apps/asr/models/nano-q4.gguf` (`root:root`, `0644`).
-2. `scripts/stack restart asr stt`; check `/api/health` and one transcription. No image
+   it at `/var/lib/speak/models/nano-q4.gguf` (`root:root`, `0644`).
+2. `docker compose -f /opt/speak/docker-compose.yaml restart`; check `/api/health` and one transcription. No image
    rebuild needed.
 
-Maya model update: replace `/data/apps/asr/models/maya-transcribe-q4_k.gguf` with the
-converted Q4_K GGUF, verify its SHA-256, then `scripts/stack restart asr stt` and run one
+Maya model update: replace `/var/lib/speak/models/maya-transcribe-q4_k.gguf` with the
+converted Q4_K GGUF, verify its SHA-256, then `docker compose -f /opt/speak/docker-compose.yaml restart` and run one
 Hindi/Hinglish clip and one malformed clip.
 
 Runtime update:
 
-1. Download the new CrispASR CPU release, extract it under `/data/apps/asr/build/`, and
-   update the base image tag/digest in `Dockerfile`.
-2. `docker build --network host -t l3b/asr:<version> -f Dockerfile /data/apps/asr/build`
-3. `docker build --network host -t l3b/stt:<version> -f Dockerfile.single .`
-4. Update the image tag in `compose.yaml`, then `scripts/stack up asr stt`.
+1. Prepare the updated external `crispasr:<version>` base image from the CrispASR CPU release; CrispASR binaries are not stored in this repo.
+2. Update `FROM crispasr:<version>` in `Dockerfile`.
+3. `docker build --network host -t speak:<version> .`
+4. Update the image tag in `compose.yaml`, then `docker compose -f /opt/speak/docker-compose.yaml up -d`.
 5. Verify `/api/health`, Cohere and Maya modes, the keyed API, the container health check,
    and `docker stats stt`; keep the previous image until it passes.
 
 UI update:
 
 1. Edit `ui/` and rebuild the combined image:
-   `docker build --network host -t l3b/stt:<version> -f Dockerfile.single .`.
-2. Update `stt.image` in `compose.yaml`, then `scripts/stack up asr stt`.
+   `docker build --network host -t speak:<version> .`.
+2. Update `stt.image` in `compose.yaml`, then `docker compose -f /opt/speak/docker-compose.yaml up -d`.
 3. Verify `/`, Cohere and Maya model/language choices, upload/recording, Roman Hinglish
    rendering, copy/delete/clear, queue feedback, the `Latest` pill, and history
    persistence.

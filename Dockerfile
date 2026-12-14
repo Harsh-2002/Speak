@@ -1,20 +1,28 @@
-FROM debian@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+FROM golang:1.27-alpine AS ui
+
+WORKDIR /src
+COPY ui/go.mod ./
+COPY ui/go.sum ./
+COPY ui/main.go ./
+COPY ui/static ./static
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /asr-ui .
+
+FROM crispasr:0.8.57-cpu
+
+COPY --from=ui /asr-ui /opt/stt/asr-ui
+COPY single/run.sh /opt/stt/run.sh
 
 ENV HOME=/tmp \
-    LD_LIBRARY_PATH=/opt/crispasr
-
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl ffmpeg \
-    && rm -rf /var/lib/apt/lists/*
-
-COPY crispasr-linux-x86_64/ /opt/crispasr/
-RUN chmod 0755 /opt/crispasr/crispasr
+    ASR_URL=http://127.0.0.1:8080 \
+    MAYA_URL=http://127.0.0.1:8081 \
+    MAX_UPLOAD_MB=70 \
+    MAX_AUDIO_SECONDS=600 \
+    GLOBAL_REQUESTS_PER_HOUR=60 \
+    APP_VERSION=1.7.4
 
 USER 10001:10001
-WORKDIR /opt/crispasr
-EXPOSE 8080
+WORKDIR /opt/stt
+EXPOSE 3000
 
-ENTRYPOINT ["/opt/crispasr/crispasr"]
-CMD ["--server", "--host", "0.0.0.0", "--port", "8080", \
-     "--backend", "cohere_v2", "-m", "/models/nano-q4.gguf", \
-     "-t", "4", "-ck", "35", "--vad", "-vm", "/models/ggml-silero-v6.3.0.bin"]
+ENTRYPOINT ["/opt/stt/run.sh"]
+CMD []

@@ -1,4 +1,4 @@
-module l3b/asr-ui
+module github.com/Harsh-2002/Speak/ui
 
 go 1.27
 

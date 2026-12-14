@@ -13,7 +13,7 @@ func TestRomanizeMayaText(t *testing.T) {
 		want string
 	}{
 		{
-			name: "owner example",
+			name: "mixed Hindi-English example",
 			in:   "कल Nivra का release check करना",
 			want: "Kal Nivra ka release check karna",
 		},
