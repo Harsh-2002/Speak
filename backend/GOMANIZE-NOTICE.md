@@ -9,5 +9,5 @@ The Maya transcript romanizer uses `github.com/budhash/gomanize` v1.2.1.
   BanglaTLit and Bengali Wikisource).
 - Upstream: https://github.com/budhash/gomanize
 
-The Noto Sans Devanagari subset in `static/noto-devanagari.woff2` is licensed under
-the SIL Open Font License 1.1; see `static/OFL-Noto.txt`.
+The Noto Sans Devanagari subset in `frontend/noto-devanagari.woff2` is licensed under
+the SIL Open Font License 1.1; see `frontend/OFL-Noto.txt`.

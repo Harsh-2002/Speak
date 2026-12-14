@@ -30,6 +30,16 @@ Browser UI / API client
 - The supervised layout (`single/run.sh`) starts both engines, waits for health, then
   starts the UI. If any process exits, the container stops and Docker restarts it.
 
+## Layout
+
+- `backend/` — Go API/UI server, tests, build script and romanization notice
+- `frontend/` — HTML/CSS/JS, fonts, icons and the embedded asset package
+- `single/run.sh` — model/UI process supervisor
+- `Dockerfile` — single multi-stage application image
+- `compose.yaml` — deployment template
+- `docs/RUNBOOK.md` — detailed operations, models, benchmarks and limitations
+- `licenses/` and notices — third-party attribution
+
 ## Features
 
 - Voice recording, upload, progress/queue feedback, copy, download, delete/undo, search,
@@ -120,12 +130,10 @@ The base image is an external prerequisite; the repository has one application
 Dockerfile and does not include CrispASR binaries or model weights.
 
 ```bash
-# UI tests and checks
-cd ui
+# Tests and checks (from repo root)
 go test ./...
 go vet ./...
-cd ..
-node --check ui/static/app.js
+node --check frontend/app.js
 bash -n single/run.sh
 
 # Application image (CrispASR base image must exist locally)

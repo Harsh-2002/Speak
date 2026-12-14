@@ -11,10 +11,10 @@ weights are not stored in this repository.
   to Q4_K as `maya-transcribe-q4_k.gguf`. The upstream license is in
   [`licenses/maya-LICENSE`](licenses/maya-LICENSE). https://huggingface.co/maya-research/maya-transcribe
 - **gomanize** (MIT) — Hindi Devanagari-to-Latin romanization; attribution and embedded
-  data notices are in [`ui/GOMANIZE-NOTICE.md`](ui/GOMANIZE-NOTICE.md).
+  data notices are in [`backend/GOMANIZE-NOTICE.md`](backend/GOMANIZE-NOTICE.md).
 - **Inter** and **Noto Sans Devanagari** fonts — licensed under the SIL Open Font License
-  1.1; see [`ui/static/OFL.txt`](ui/static/OFL.txt) and
-  [`ui/static/OFL-Noto.txt`](ui/static/OFL-Noto.txt).
+  1.1; see [`frontend/OFL.txt`](frontend/OFL.txt) and
+  [`frontend/OFL-Noto.txt`](frontend/OFL-Noto.txt).
 - **Silero VAD v6.3.0** — bundled with the CrispASR deployment data; see the upstream
   CrispASR distribution for its license.
 

@@ -9,12 +9,13 @@ preserve the public contract and privacy properties.
 
 ## Layout
 
-- `ui/` — Go server (`main.go`), tests, static browser assets, romanization notice
+- `backend/` — Go server (`main.go`), tests, build script and romanization notice
+- `frontend/` — browser HTML/CSS/JS, fonts, icons and embed package
 - `single/run.sh` — starts Cohere (:8080), Maya (:8081) and UI (:3000), health-gates engines, stops siblings on failure
 - `Dockerfile` — multi-stage application image (Go UI + CrispASR-based engine runtime)
 - `compose.yaml` — one-service deployment template (`stt`)
 - `docs/RUNBOOK.md` — detailed operations, API, models, benchmarks, limitations
-- `licenses/`, `ui/GOMANIZE-NOTICE.md`, `ui/static/OFL*.txt` — third-party attribution
+- `licenses/`, `backend/GOMANIZE-NOTICE.md`, `frontend/OFL*.txt` — third-party attribution
 - Model weights and runtime secrets are never committed; they live outside the repo.
 
 ## Required checks
@@ -22,9 +23,9 @@ preserve the public contract and privacy properties.
 Run from the repository root unless noted:
 
 ```bash
-cd ui && go test ./... && go vet ./...
-cd ..
-node --check ui/static/app.js
+go test ./...
+go vet ./...
+node --check frontend/app.js
 bash -n single/run.sh
 git diff --check
 ```

@@ -1,11 +1,10 @@
 FROM golang:1.27-alpine AS ui
 
 WORKDIR /src
-COPY ui/go.mod ./
-COPY ui/go.sum ./
-COPY ui/main.go ./
-COPY ui/static ./static
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /asr-ui .
+COPY go.mod go.sum ./
+COPY backend ./backend
+COPY frontend ./frontend
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /asr-ui ./backend
 
 FROM crispasr:0.8.57-cpu
 

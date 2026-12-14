@@ -1,4 +1,4 @@
-module github.com/Harsh-2002/Speak/ui
+module github.com/Harsh-2002/Speak
 
 go 1.27
 

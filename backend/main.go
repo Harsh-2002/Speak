@@ -3,7 +3,6 @@ package main
 import (
 	"bufio"
 	"context"
-	"embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -26,11 +25,9 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/Harsh-2002/Speak/frontend"
 	gomanize "github.com/budhash/gomanize"
 )
-
-//go:embed static
-var embedded embed.FS
 
 var contentTypes = map[string]string{
 	".html":  "text/html; charset=utf-8",
@@ -1223,7 +1220,7 @@ func staticHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	body, err := fs.ReadFile(embedded, "static"+name)
+	body, err := fs.ReadFile(frontend.Assets, strings.TrimPrefix(name, "/"))
 	if err != nil {
 		http.NotFound(w, r)
 		return

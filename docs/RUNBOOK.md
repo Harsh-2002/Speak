@@ -350,12 +350,11 @@ the real iPhone Shortcut remains a manual final check.
 - `Dockerfile` — multi-stage UI + CrispASR runtime image
 - `single/run.sh` — three-process supervisor (Cohere, Maya, UI)
 - `compose.yaml` — one-service native Compose stack (`stt`)
-- `ui/main.go` — static server, duration probe, key-injecting proxy,
+- `backend/main.go` — static server, duration probe, key-injecting proxy,
   keyed `/v1` pass-through, health checks, and Maya romanization
-- `ui/main_test.go` — romanization, language-mode, and fallback tests
-- `ui/GOMANIZE-NOTICE.md` — romanizer attribution and licenses
-- `ui/static/` — main UI plus `stats.html`, `stats.css`, `stats.js`, and
-  the Noto Devanagari subset
+- `backend/main_test.go` — romanization, language-mode, and fallback tests
+- `backend/GOMANIZE-NOTICE.md` — romanizer attribution and licenses
+- `frontend/` — main UI plus `stats.html`, `stats.css`, `stats.js`, and the Noto Devanagari subset
 - External reverse-proxy config — public UI plus one keyed API route
 
 ## Updating
@@ -383,7 +382,7 @@ Runtime update:
 
 UI update:
 
-1. Edit `ui/` and rebuild the combined image:
+1. Edit `backend/` and/or `frontend/`, then rebuild the image:
    `docker build --network host -t speak:<version> .`.
 2. Update `stt.image` in `compose.yaml`, then `docker compose -f /opt/speak/docker-compose.yaml up -d`.
 3. Verify `/`, Cohere and Maya model/language choices, upload/recording, Roman Hinglish
