@@ -1787,6 +1787,17 @@ func main() {
 	mayaURL := strings.TrimRight(env("MAYA_URL", ""), "/")
 
 	server := newServer(asrURL, mayaURL, apiKey)
+	voice, err := voiceFromEnv()
+	if err != nil {
+		log.Fatal(err)
+	}
+	if voice != nil {
+		mux := http.NewServeMux()
+		mux.HandleFunc("/v1/voice/requests", voice.submit)
+		mux.Handle("/", server.Handler)
+		server.Handler = mux
+		go voice.run(context.Background())
+	}
 	log.Printf("asr-ui listening on %s with backend %s", server.Addr, asrURL)
 	log.Fatal(server.ListenAndServe())
 }

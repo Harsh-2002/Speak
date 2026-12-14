@@ -6,6 +6,9 @@ authenticated transcription API. It runs two CPU models in one container:
 - **Cohere Nano** — fast multilingual default (14 languages, no Hindi)
 - **Maya** — Hindi/Hinglish with Roman-script output
 
+For the optional owner-only voice command endpoint and iPhone handoff, see
+[Ask Lab](docs/ASK-LAB.md).
+
 The service is designed for a small CPU-only host. No GPU, cloud ASR fallback, or
 server-side transcript storage is used.
 

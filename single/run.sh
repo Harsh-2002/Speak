@@ -44,7 +44,8 @@ wait_for_engine() {
 cd /opt/crispasr
 
 # Both engines listen only on loopback. The UI is the only ingress.
-env -u ASR_API_KEY /opt/crispasr/crispasr \
+engine_env=(env -u ASR_API_KEY -u SPEAK_VOICE_KEY -u SPEAK_VOICE_OPENCODE_AUTH -u SPEAK_VOICE_PUSH_TOKEN)
+"${engine_env[@]}" /opt/crispasr/crispasr \
   --server \
   --host 127.0.0.1 \
   --port 8080 \
@@ -56,7 +57,7 @@ env -u ASR_API_KEY /opt/crispasr/crispasr \
   -vm /models/ggml-silero-v6.3.0.bin &
 COHERE_PID=$!
 
-env -u ASR_API_KEY /opt/crispasr/crispasr \
+"${engine_env[@]}" /opt/crispasr/crispasr \
   --server \
   --host 127.0.0.1 \
   --port 8081 \
