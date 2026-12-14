@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f7f7f4">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Voice notes: record or upload audio, get a transcript. Audio is deleted after processing; history stays in this browser.">
+  <meta name="robots" content="noindex, nofollow">
+  <link rel="canonical" href="https://stt.l3b.cc.cd/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Voice notes">
+  <meta property="og:title" content="Voice notes — speak, it becomes text">
+  <meta property="og:description" content="Record or upload audio, get a transcript. Audio is deleted after processing; history stays in your browser. Free, no account.">
+  <meta property="og:url" content="https://stt.l3b.cc.cd/">
+  <meta property="og:image" content="https://stt.l3b.cc.cd/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Voice notes — a microphone mark and the words Speak. It becomes text.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Voice notes — speak, it becomes text">
+  <meta name="twitter:description" content="Record or upload audio, get a transcript. Audio is deleted after processing; history stays in your browser.">
+  <meta name="twitter:image" content="https://stt.l3b.cc.cd/og.png">
+  <title>Voice notes</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/inter.woff2" as="font" type="font/woff2" crossorigin>
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/app.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <svg class="sprite" aria-hidden="true" focusable="false">
+    <symbol id="i-mic" viewBox="0 0 24 24">
+      <rect x="9" y="3" width="6" height="11" rx="3"/>
+      <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0"/>
+      <path d="M12 18v3"/>
+      <path d="M9 21h6"/>
+    </symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24">
+      <rect x="7" y="7" width="10" height="10" rx="1.6" fill="currentColor" stroke="none"/>
+    </symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24">
+      <rect x="7" y="5" width="3.5" height="14" rx="1" fill="currentColor" stroke="none"/>
+      <rect x="13.5" y="5" width="3.5" height="14" rx="1" fill="currentColor" stroke="none"/>
+    </symbol>
+    <symbol id="i-play" viewBox="0 0 24 24">
+      <path d="M8 5.5v13l10-6.5z" fill="currentColor" stroke="none"/>
+    </symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24">
+      <path d="M12 16V4"/>
+      <path d="M7.5 8.5 12 4l4.5 4.5"/>
+      <path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/>
+    </symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24">
+      <rect x="8" y="8" width="12" height="12" rx="2"/>
+      <path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>
+    </symbol>
+    <symbol id="i-download" viewBox="0 0 24 24">
+      <path d="M12 4v12"/>
+      <path d="m7.5 11.5 4.5 4.5 4.5-4.5"/>
+      <path d="M4 19h16"/>
+    </symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24">
+      <path d="M4 7h16"/>
+      <path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>
+      <path d="m6 7 1 13h10l1-13"/>
+      <path d="M10 11v5M14 11v5"/>
+    </symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24">
+      <path d="M4 7h9M17 7h3M4 17h3M11 17h9"/>
+      <circle cx="15" cy="7" r="2.2"/>
+      <circle cx="9" cy="17" r="2.2"/>
+    </symbol>
+    <symbol id="i-search" viewBox="0 0 24 24">
+      <circle cx="10.5" cy="10.5" r="6.5"/>
+      <path d="m15.5 15.5 4 4"/>
+    </symbol>
+    <symbol id="i-x" viewBox="0 0 24 24">
+      <path d="M6 6l12 12M18 6 6 18"/>
+    </symbol>
+    <symbol id="i-check" viewBox="0 0 24 24">
+      <path d="m5 12.5 4.5 4.5L19 7"/>
+    </symbol>
+    <symbol id="i-arrow-down" viewBox="0 0 24 24">
+      <path d="M12 5v14"/>
+      <path d="m6 13 6 6 6-6"/>
+    </symbol>
+  </svg>
+
+  <main class="app" id="app">
+    <section class="feed" id="feed" aria-label="Voice notes">
+      <div class="banner" id="banner" role="status" hidden>
+        <span id="banner-text"></span>
+        <button class="text-button" id="banner-action" type="button" hidden></button>
+      </div>
+
+      <div class="searchbar" id="searchbar" hidden>
+        <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+        <input id="search-input" type="search" placeholder="Search notes" autocomplete="off" spellcheck="false" aria-label="Search notes">
+        <span class="search-count" id="search-count" aria-live="polite"></span>
+        <button class="icon-button" id="search-close" type="button" aria-label="Close search">
+          <svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>
+        </button>
+      </div>
+
+      <div class="empty" id="empty">
+        <h1 class="empty-title"><span id="empty-lead">Speak.</span><span id="empty-follow">It becomes text.</span></h1>
+        <p class="empty-copy">Record or upload. Audio is deleted.</p>
+      </div>
+
+      <section class="history" id="history" aria-labelledby="history-title" hidden>
+        <h2 class="sr-only" id="history-title">Transcripts</h2>
+        <div id="entries"></div>
+        <p class="no-results" id="no-results" hidden></p>
+      </section>
+    </section>
+
+    <section class="composer" id="composer" aria-label="Recorder">
+      <div class="composer-main">
+        <button class="mic-button" id="mic" type="button" aria-label="Start recording" aria-pressed="false">
+          <svg class="icon" aria-hidden="true"><use id="mic-icon" href="#i-mic"/></svg>
+          <span class="spinner" aria-hidden="true"></span>
+        </button>
+
+        <div class="status">
+          <div class="status-main" id="status-main">Tap to record</div>
+          <div class="status-sub" id="status-sub">Audio is deleted after transcription.</div>
+        </div>
+
+        <div class="wave" id="wave" aria-hidden="true">
+          <span></span><span></span><span></span><span></span><span></span>
+          <span></span><span></span><span></span><span></span><span></span>
+        </div>
+
+        <div class="composer-actions">
+          <button class="icon-button" id="pause" type="button" aria-label="Pause recording" hidden>
+            <svg class="icon" aria-hidden="true"><use id="pause-icon" href="#i-pause"/></svg>
+          </button>
+          <button class="icon-button" id="search-quick" type="button" aria-label="Search notes" hidden>
+            <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+          </button>
+          <button class="icon-button" id="upload" type="button" aria-label="Transcribe an audio file (WebM, M4A, MP3, WAV, OGG, FLAC)" title="Upload WebM, M4A, MP3, WAV, OGG, or FLAC">
+            <svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg>
+          </button>
+          <button class="icon-button" id="settings" type="button" aria-label="Settings and privacy">
+            <svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg>
+          </button>
+          <button class="icon-button" id="cancel" type="button" aria-label="Cancel transcription" hidden>
+            <svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="progress" id="progress" hidden><span id="progress-fill"></span></div>
+
+      <div class="error" id="error" role="alert" hidden>
+        <span id="error-text"></span>
+        <button class="text-button" id="error-action" type="button" hidden>Retry</button>
+      </div>
+
+      <button class="jump-latest" id="jump-latest" type="button" aria-label="Jump to the latest transcript" hidden>
+        <svg class="icon" aria-hidden="true"><use href="#i-arrow-down"/></svg>
+        <span>Latest</span>
+      </button>
+    </section>
+  </main>
+
+  <dialog class="sheet" id="sheet" aria-labelledby="sheet-title" tabindex="-1">
+    <div class="sheet-head">
+      <h2 id="sheet-title">Settings</h2>
+      <button class="icon-button" id="sheet-close" type="button" aria-label="Close settings">
+        <svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>
+      </button>
+    </div>
+    <div class="sheet-tabs" role="tablist" aria-label="Settings sections">
+      <button class="sheet-tab" id="tab-prefs" type="button" role="tab" aria-selected="true" aria-controls="panel-prefs" tabindex="0">Preferences</button>
+      <button class="sheet-tab" id="tab-history" type="button" role="tab" aria-selected="false" aria-controls="panel-history" tabindex="-1">History</button>
+      <button class="sheet-tab" id="tab-about" type="button" role="tab" aria-selected="false" aria-controls="panel-about" tabindex="-1">About</button>
+    </div>
+    <div class="sheet-body" id="sheet-body">
+      <section class="sheet-panel" id="panel-prefs" role="tabpanel" aria-labelledby="tab-prefs">
+        <section class="sheet-section">
+          <h3>Transcription</h3>
+          <div class="row row-top">
+            <span class="row-label">Model</span>
+            <div class="chips" id="model-chips"></div>
+            <p class="sheet-note" id="model-note">Cohere is the fast multilingual default. Maya is for Hindi and Hinglish.</p>
+          </div>
+          <div class="row row-top">
+            <span class="row-label">Language</span>
+            <div class="chips" id="lang-chips"></div>
+            <p class="sheet-note" id="language-note"></p>
+          </div>
+          <div class="row">
+            <span class="row-label">Remove silence<small>Trims pauses before transcription.</small></span>
+            <button class="switch" id="vad" type="button" role="switch" aria-checked="true" aria-label="Remove silence">
+              <span></span>
+            </button>
+          </div>
+        </section>
+
+        <section class="sheet-section">
+          <h3>Appearance</h3>
+          <div class="chips" id="theme-chips"></div>
+        </section>
+      </section>
+
+      <section class="sheet-panel" id="panel-history" role="tabpanel" aria-labelledby="tab-history" hidden>
+        <section class="sheet-section">
+          <button class="row-link" id="search-open" type="button">
+            <span>Search notes</span>
+            <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+          </button>
+          <button class="row-link" id="export-json" type="button">
+            <span>Export JSON</span>
+            <svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>
+          </button>
+          <button class="row-link" id="export-text" type="button">
+            <span>Export text</span>
+            <svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>
+          </button>
+          <button class="row-link" id="import-open" type="button">
+            <span>Import JSON</span>
+            <svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg>
+          </button>
+          <button class="row-link" id="clear-open" type="button">
+            <span>Clear all notes</span>
+            <svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg>
+          </button>
+          <p class="sheet-note" id="storage-note"></p>
+        </section>
+      </section>
+
+      <section class="sheet-panel" id="panel-about" role="tabpanel" aria-labelledby="tab-about" hidden>
+        <section class="sheet-section">
+          <p>Audio is uploaded to this server, transcribed, and deleted after processing. We never store it or use it to train any model. Transcripts stay in this browser; storage is not encrypted at rest.</p>
+          <p>Free and shared · up to 10 minutes and 64 MB per note · Cohere: English + 13 languages · Maya: Hindi and Hinglish · keep this screen open while recording.</p>
+          <p>Uploads: WebM, M4A/MP4, MP3, WAV, OGG, FLAC.</p>
+          <p><a class="inline-link" href="/stats">Service stats</a></p>
+        </section>
+      </section>
+    </div>
+  </dialog>
+
+  <dialog class="confirm" id="confirm" aria-labelledby="confirm-title">
+    <h2 id="confirm-title">Delete all notes?</h2>
+    <p id="confirm-text"></p>
+    <div class="confirm-actions">
+      <button class="button" id="confirm-cancel" type="button">Cancel</button>
+      <button class="button button-strong" id="confirm-delete" type="button">Delete all</button>
+    </div>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" hidden>
+    <span id="toast-text"></span>
+    <button class="text-button" id="toast-action" type="button" hidden>Undo</button>
+  </div>
+
+  <input id="file" type="file" accept=".webm,.m4a,.mp4,.mp3,.wav,.ogg,.flac,audio/webm,audio/mp4,audio/mpeg,audio/wav,audio/ogg,audio/flac" hidden>
+  <input id="import-file" type="file" accept=".json,application/json" hidden>
+  <div class="sr-only" id="live" aria-live="polite"></div>
+  <div class="sr-only" id="queue-live" aria-live="polite"></div>
+  <noscript><p class="noscript">This page needs JavaScript to record and transcribe audio.</p></noscript>
+</body>
+</html>

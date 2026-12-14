@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f7f7f4">
+  <meta name="color-scheme" content="light dark">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Service stats · Voice notes</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/inter.woff2" as="font" type="font/woff2" crossorigin>
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/stats.css">
+  <script defer src="/stats.js"></script>
+</head>
+<body>
+  <main class="stats">
+    <header class="stats-head">
+      <a class="back" href="/">← Voice notes</a>
+      <h1>Service stats</h1>
+    </header>
+
+    <section class="kpis" aria-label="Key metrics">
+      <article class="kpi">
+        <span class="kpi-label">Queue</span>
+        <strong class="kpi-value" id="kpi-queue">—</strong>
+      </article>
+      <article class="kpi">
+        <span class="kpi-label">Success rate</span>
+        <strong class="kpi-value" id="kpi-success">—</strong>
+      </article>
+      <article class="kpi">
+        <span class="kpi-label">p95 end to end</span>
+        <strong class="kpi-value" id="kpi-p95">—</strong>
+      </article>
+      <article class="kpi">
+        <span class="kpi-label">Uptime</span>
+        <strong class="kpi-value" id="kpi-uptime">—</strong>
+      </article>
+    </section>
+
+    <div class="grid">
+      <section class="card resources" aria-labelledby="resources-title">
+        <div class="card-head"><h2 id="resources-title">Resources</h2></div>
+        <div class="meter-row">
+          <div class="meter-label"><span>Container CPU</span><span id="cpu-value">—</span></div>
+          <div class="meter"><span id="cpu-bar"></span></div>
+        </div>
+        <div class="meter-row">
+          <div class="meter-label"><span>Container memory</span><span id="memory-value">—</span></div>
+          <div class="meter"><span id="memory-bar"></span></div>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="traffic-title">
+        <div class="card-head">
+          <h2 id="traffic-title">Traffic</h2>
+          <span class="card-note" id="requests-minute">—</span>
+        </div>
+        <div class="stat-grid">
+          <div><span>Requests</span><strong id="requests-total">—</strong></div>
+          <div><span>Completed</span><strong id="requests-completed">—</strong></div>
+          <div><span>Failed</span><strong id="requests-failed">—</strong></div>
+          <div><span>Rejected</span><strong id="requests-rejected">—</strong></div>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="latency-title">
+        <div class="card-head">
+          <h2 id="latency-title">Latency</h2>
+          <span class="card-note" id="rtf">—</span>
+        </div>
+        <div class="latency-row"><span>Queue wait</span><span><b id="queue-p50">—</b> p50</span><span><b id="queue-p95">—</b> p95</span></div>
+        <div class="latency-row"><span>Processing</span><span><b id="proc-p50">—</b> p50</span><span><b id="proc-p95">—</b> p95</span></div>
+        <div class="latency-row"><span>End to end</span><span><b id="e2e-p50">—</b> p50</span><span><b id="e2e-p95">—</b> p95</span></div>
+      </section>
+
+      <section class="card" aria-labelledby="audio-title">
+        <div class="card-head"><h2 id="audio-title">Audio</h2></div>
+        <div class="stat-grid">
+          <div><span>Minutes</span><strong id="audio-minutes">—</strong></div>
+          <div><span>Clips</span><strong id="audio-clips">—</strong></div>
+          <div><span>Average</span><strong id="audio-avg">—</strong></div>
+          <div><span>Longest</span><strong id="audio-longest">—</strong></div>
+        </div>
+      </section>
+
+      <section class="card chart-card" aria-labelledby="series-title">
+        <div class="card-head">
+          <h2 id="series-title">Last 30 minutes</h2>
+          <span class="card-note" id="series-total">—</span>
+        </div>
+        <div class="chart" id="series-chart" role="img" aria-label="Requests per minute over the last 30 minutes"></div>
+        <div class="chart-axis"><span>30 min ago</span><span>now</span></div>
+      </section>
+    </div>
+    <div class="sr-only" id="error-live" aria-live="polite"></div>
+  </main>
+</body>
+</html>

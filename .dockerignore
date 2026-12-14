@@ -1,0 +1,11 @@
+.git
+.env
+.env.*
+secrets.env
+*.gguf
+models/
+build/
+docs/
+licenses/
+*.md
+screenshots/

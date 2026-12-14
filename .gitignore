@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+secrets.env
+*.gguf
+models/
+build/
+asr-ui
+*.log
+.DS_Store
+screenshots/
