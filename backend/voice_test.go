@@ -18,6 +18,11 @@ func TestVoiceRequestSurvivesRestartAndNotifiesMatchingResult(t *testing.T) {
 	var attempts atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case "/api/session/ses_test":
+			if r.Method != http.MethodGet {
+				t.Error("incorrect session lookup method")
+			}
+			w.Write([]byte(`{"data":{"id":"ses_test","title":"Assistant","agent":"build","model":{"id":"gpt-6.2-sol","providerID":"openai","variant":"medium"},"location":{"directory":"/workspace/lab"}}}`))
 		case "/api/session/ses_test/prompt":
 			attempts.Add(1)
 			var input map[string]string

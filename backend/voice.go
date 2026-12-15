@@ -28,6 +28,8 @@ type voiceJob struct {
 	Text             string    `json:"text"`
 	Digest           string    `json:"digest"`
 	Accepted         time.Time `json:"accepted"`
+	Session          string    `json:"session,omitempty"`
+	Attempted        bool      `json:"attempted,omitempty"`
 	Submitted        bool      `json:"submitted,omitempty"`
 	ApprovalNotified bool      `json:"approval_notified,omitempty"`
 	Result           string    `json:"result,omitempty"`
@@ -37,9 +39,13 @@ type voiceJob struct {
 type voiceRelay struct {
 	dir, key, server, session, serverAuth, pushURL, pushToken string
 	homeURL, homeToken, phoneService                          string
+	operatorSession                                           string
+	envTemplate                                               *voiceSessionTemplate
 	client                                                    *http.Client
 	wake                                                      chan struct{}
 	mu                                                        sync.Mutex
+	sessionMu                                                 sync.Mutex
+	sessionState                                              voiceSessionState
 }
 
 func voiceFromEnv() (*voiceRelay, error) {
@@ -49,14 +55,16 @@ func voiceFromEnv() (*voiceRelay, error) {
 	}
 	v := &voiceRelay{
 		key: key, dir: os.Getenv("SPEAK_VOICE_STATE_DIR"),
-		server:       strings.TrimRight(os.Getenv("SPEAK_VOICE_OPENCODE_URL"), "/"),
-		session:      os.Getenv("SPEAK_VOICE_SESSION"),
-		serverAuth:   os.Getenv("SPEAK_VOICE_OPENCODE_AUTH"),
-		pushURL:      os.Getenv("SPEAK_VOICE_PUSH_URL"),
-		pushToken:    os.Getenv("SPEAK_VOICE_PUSH_TOKEN"),
-		homeURL:      strings.TrimRight(os.Getenv("SPEAK_VOICE_HOME_URL"), "/"),
-		homeToken:    os.Getenv("SPEAK_VOICE_HOME_TOKEN"),
-		phoneService: os.Getenv("SPEAK_VOICE_PHONE_SERVICE"),
+		server:          strings.TrimRight(os.Getenv("SPEAK_VOICE_OPENCODE_URL"), "/"),
+		session:         os.Getenv("SPEAK_VOICE_SESSION"),
+		operatorSession: os.Getenv("SPEAK_VOICE_SESSION"),
+		serverAuth:      os.Getenv("SPEAK_VOICE_OPENCODE_AUTH"),
+		pushURL:         os.Getenv("SPEAK_VOICE_PUSH_URL"),
+		pushToken:       os.Getenv("SPEAK_VOICE_PUSH_TOKEN"),
+		homeURL:         strings.TrimRight(os.Getenv("SPEAK_VOICE_HOME_URL"), "/"),
+		homeToken:       os.Getenv("SPEAK_VOICE_HOME_TOKEN"),
+		phoneService:    os.Getenv("SPEAK_VOICE_PHONE_SERVICE"),
+		envTemplate:     voiceTemplateFromEnv(),
 		client: &http.Client{
 			Timeout:       95 * time.Second,
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
@@ -86,6 +94,9 @@ func voiceFromEnv() (*voiceRelay, error) {
 	}
 	if err := os.MkdirAll(v.dir, 0700); err != nil {
 		return nil, errors.New("cannot initialize voice relay state directory")
+	}
+	if err := v.initSessionState(); err != nil {
+		return nil, err
 	}
 	return v, nil
 }
@@ -205,7 +216,21 @@ func (v *voiceRelay) submit(w http.ResponseWriter, r *http.Request) {
 }
 
 func (v *voiceRelay) run(ctx context.Context) {
+	initialized := false
 	for ctx.Err() == nil {
+		if !initialized {
+			if err := v.initializeSession(ctx); err != nil {
+				if !isSessionNotFound(err) {
+					log.Print("voice relay could not initialize Assistant session; will retry")
+				}
+				select {
+				case <-time.After(15 * time.Second):
+				case <-ctx.Done():
+				}
+				continue
+			}
+			initialized = true
+		}
 		v.mu.Lock()
 		jobs, err := v.jobs()
 		v.mu.Unlock()
@@ -242,10 +267,17 @@ func (v *voiceRelay) checkpoint(job voiceJob) error {
 func (v *voiceRelay) process(ctx context.Context, job voiceJob) error {
 	if job.Result == "" {
 		result, err := v.complete(ctx, &job)
+		if errors.Is(err, errVoiceSessionDeleted) {
+			result, err = voiceDeletedResult, nil
+		}
 		if err != nil {
 			if job.Submitted && !job.ApprovalNotified && ctx.Err() == nil {
+				session := job.Session
+				if session == "" {
+					session = v.activeSession()
+				}
 				var pending struct{ Data []json.RawMessage }
-				endpoint := v.server + "/api/session/" + v.session + "/permission"
+				endpoint := v.server + "/api/session/" + session + "/permission"
 				if v.request(ctx, http.MethodGet, endpoint, v.serverAuth, nil, &pending) == nil && len(pending.Data) > 0 &&
 					v.notify(ctx, "Approval needed. Open the Assistant chat to review the request.") == nil {
 					job.ApprovalNotified = true
@@ -276,10 +308,11 @@ func (v *voiceRelay) process(ctx context.Context, job voiceJob) error {
 }
 
 func (v *voiceRelay) notify(ctx context.Context, result string) error {
-	endpoint, token, payload := v.pushURL, v.pushToken, []byte(result)
+	message := plainNotification(result)
+	endpoint, token, payload := v.pushURL, v.pushToken, []byte(message)
 	if v.homeURL != "" {
 		endpoint, token = v.homeURL+"/api/services/notify/"+v.phoneService, v.homeToken
-		payload, _ = json.Marshal(map[string]string{"title": "Ask Lab", "message": result})
+		payload, _ = json.Marshal(map[string]string{"title": "Ask Lab", "message": message})
 	}
 	return v.request(ctx, http.MethodPost, endpoint, "Bearer "+token, payload, nil)
 }
@@ -291,19 +324,62 @@ type voiceMessage struct {
 
 func (v *voiceRelay) complete(ctx context.Context, job *voiceJob) (string, error) {
 	id := "msg_voice_" + job.ID
-	session := "/api/session/" + v.session
+	session := job.Session
+	if session == "" {
+		session = v.activeSession()
+	}
 	if !job.Submitted && time.Since(job.Accepted) < 15*time.Minute {
-		payload, _ := json.Marshal(map[string]string{"id": id, "text": job.Text, "delivery": "queue"})
-		if err := v.request(ctx, http.MethodPost, v.server+session+"/prompt", v.serverAuth, payload, nil); err != nil {
-			return "", err
-		}
-		job.Submitted = true
-		if err := v.checkpoint(*job); err != nil {
-			return "", err
+		retried := false
+		for {
+			if job.Session == "" {
+				job.Session = session
+			}
+			fresh := !job.Attempted
+			if fresh {
+				job.Attempted = true
+				if err := v.checkpoint(*job); err != nil {
+					return "", err
+				}
+			}
+			payload, _ := json.Marshal(map[string]string{"id": id, "text": job.Text, "delivery": "queue"})
+			err := v.request(ctx, http.MethodPost, v.server+"/api/session/"+session+"/prompt", v.serverAuth, payload, nil)
+			if err == nil {
+				job.Submitted = true
+				if err := v.checkpoint(*job); err != nil {
+					return "", err
+				}
+				break
+			}
+			if !isSessionNotFound(err) {
+				return "", err
+			}
+			if fresh && !retried {
+				retried = true
+				job.Attempted = false
+				job.Session = ""
+				if err := v.checkpoint(*job); err != nil {
+					return "", err
+				}
+				if _, err := v.replaceSession(ctx, session); err != nil {
+					return "", err
+				}
+				session = v.activeSession()
+				continue
+			}
+			if _, err := v.replaceSession(ctx, session); err != nil {
+				return "", err
+			}
+			return "", errVoiceSessionDeleted
 		}
 	}
 	if job.Submitted {
-		if err := v.request(ctx, http.MethodPost, v.server+"/api/experimental/session/"+v.session+"/wait", v.serverAuth, nil, nil); err != nil {
+		if err := v.request(ctx, http.MethodPost, v.server+"/api/experimental/session/"+session+"/wait", v.serverAuth, nil, nil); err != nil {
+			if isSessionNotFound(err) {
+				if _, repErr := v.replaceSession(ctx, session); repErr != nil {
+					return "", repErr
+				}
+				return "", errVoiceSessionDeleted
+			}
 			return "", err
 		}
 	}
@@ -314,7 +390,13 @@ func (v *voiceRelay) complete(ctx context.Context, job *voiceJob) (string, error
 			Data   []voiceMessage
 			Cursor struct{ Next string }
 		}
-		if err := v.request(ctx, http.MethodGet, v.server+session+"/message"+query, v.serverAuth, nil, &page); err != nil {
+		if err := v.request(ctx, http.MethodGet, v.server+"/api/session/"+session+"/message"+query, v.serverAuth, nil, &page); err != nil {
+			if isSessionNotFound(err) {
+				if _, repErr := v.replaceSession(ctx, session); repErr != nil {
+					return "", repErr
+				}
+				return "", errVoiceSessionDeleted
+			}
 			return "", err
 		}
 		for _, message := range page.Data {
@@ -337,9 +419,6 @@ func (v *voiceRelay) complete(ctx context.Context, job *voiceJob) (string, error
 					case "succeeded":
 						if reply == "" {
 							return "Assistant finished. Open the chat for details.", nil
-						}
-						if chars := []rune(reply); len(chars) > 420 {
-							reply = string(chars[:420]) + "…"
 						}
 						return reply, nil
 					case "failed", "interrupted":
@@ -377,7 +456,13 @@ func (v *voiceRelay) request(ctx context.Context, method, endpoint, auth string,
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return errors.New("voice upstream rejected request")
+		var errPayload struct {
+			Tag     string `json:"_tag"`
+			Message string `json:"message"`
+		}
+		data, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+		_ = json.Unmarshal(data, &errPayload)
+		return &voiceHTTPError{StatusCode: resp.StatusCode, Tag: errPayload.Tag, Message: errPayload.Message}
 	}
 	if result != nil {
 		return json.NewDecoder(io.LimitReader(resp.Body, 16<<20)).Decode(result)

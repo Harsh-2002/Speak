@@ -2,9 +2,10 @@
 
 Ask Lab is an optional owner-only Speak endpoint. It takes a transcript, saves
 the request, and returns `202` without waiting for OpenCode. One background
-worker delivers requests to a fixed OpenCode session and sends its final reply
-through the Home Assistant companion app or a private ntfy topic. The existing dictation shortcut and transcription routes
-are unchanged.
+worker delivers requests to the configured OpenCode Assistant chat and sends its
+final reply through the Home Assistant companion app or a private ntfy topic. If the
+Assistant chat is deleted, Speak recreates it and stores the replacement as its default.
+The existing dictation shortcut and transcription routes are unchanged.
 
 ## Server setup
 
@@ -23,7 +24,10 @@ Add the following in a private deployment override or secret environment:
 | `SPEAK_VOICE_STATE_DIR` | Dedicated persistent directory, e.g. `/var/lib/speak/voice`, writable by container UID 10001. Mount it read-write alongside the read-only models. Use one Speak replica per state directory. |
 | `SPEAK_VOICE_OPENCODE_URL` | Private HTTPS base URL for the existing OpenCode API, reachable from Speak. |
 | `SPEAK_VOICE_OPENCODE_AUTH` | Authorization header value for that private upstream, if required. |
-| `SPEAK_VOICE_SESSION` | Exact `ses_…` identifier for Assistant. |
+| `SPEAK_VOICE_SESSION` | Exact `ses_…` identifier for Assistant. This operator value is authoritative: changing it on restart overrides any persisted replacement. |
+| `SPEAK_VOICE_ASSISTANT_AGENT` | Optional agent ID used when recreating the chat. |
+| `SPEAK_VOICE_ASSISTANT_MODEL_PROVIDER`, `SPEAK_VOICE_ASSISTANT_MODEL_ID`, `SPEAK_VOICE_ASSISTANT_MODEL_VARIANT` | Optional configured model defaults for recreation. Lightweight template is also read from the existing chat and persisted. |
+| `SPEAK_VOICE_ASSISTANT_DIRECTORY` | Absolute workspace directory for a recreated chat. |
 | `SPEAK_VOICE_HOME_URL`, `SPEAK_VOICE_HOME_TOKEN`, `SPEAK_VOICE_PHONE_SERVICE` | Home Assistant HTTPS URL, private API token, and registered `mobile_app_…` notification service. Used only to send notifications. |
 | `SPEAK_VOICE_PUSH_URL`, `SPEAK_VOICE_PUSH_TOKEN` | Alternative to Home Assistant: authenticated ntfy topic URL and topic-scoped publisher token. |
 
@@ -34,7 +38,23 @@ locked iPhone on mobile data before relying on it.
 
 Successful requests are acknowledged after being written to persistent disk.
 Reuse the same ID and transcript for retries. OpenCode receives the same message
-ID on every delivery attempt. A failed push is retried from the saved result;
+ID on every delivery attempt. The state directory also stores `session.json` with the
+operator session, active (possibly replacement) session, any pending replacement ID,
+and the Assistant template. A replacement create uses a persisted candidate `ses_…`
+ID and OpenCode's idempotent create semantics, so restart/retry does not create a second
+chat. Only an authoritative OpenCode 404 with `SessionNotFoundError` triggers recreation;
+timeouts, 401/403 and 5xx responses are retried and never treated as deletion.
+
+If a request was already submitted (or its submission outcome may be uncertain because
+Speak stopped between the prompt POST and its checkpoint), Speak never replays it to the
+new chat. The notification reports that completion could not be verified; subsequent
+fresh requests use the replacement chat. Pending prompts use the message ID
+`msg_voice_<request-id>`; retries are idempotent while the original chat still exists.
+The notification body is plain text: Markdown bold/italic/headings/links/code fences are
+stripped before sending, lists and line breaks are kept, and the result is trimmed to 420
+Unicode runes after conversion. The full original reply stays in the OpenCode chat.
+
+A failed push is retried from the saved result;
 if Speak restarts just after ntfy accepted a notification, a duplicate push is
 possible. Completed jobs retain only request metadata and a transcript digest
 for approximately 24 hours. Pending jobs retain the text until notification;

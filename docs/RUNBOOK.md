@@ -10,7 +10,7 @@ Compose container runs the UI and both model engines; no GPU dependency.
 - Direct API: `POST https://speak.example.com/v1/transcribe` (public, Bearer key required; `model=cohere` default or `model=maya`)
 - Stack: native Compose at `/opt/speak` · one `stt` container running the UI and both
   engines on container loopback (`127.0.0.1:8080` Cohere, `127.0.0.1:8081` Maya)
-- Image: `speak:1.7.4` (`sha256:5e8f82b9c6b9d4080f4c5415f50b4f89e4f29d8f29e575a5a0ffdf7bea0e2ec2`),
+- Image: `speak:1.7.7` (`sha256:f92e42ebec3ba3fd65191ef651bf0521d1d3b1318fd868bcc7eb84ffe20f90dd`),
   built on `crispasr:0.8.57-cpu` with a static UI binary and a small shell supervisor
 - Runtime: CrispASR 0.8.57 CPU build, `cohere_v2` and `qwen3` backends
 - Models: `CohereLabs/cohere-transcribe-2.0-nano` (Q4_K, 271 MiB) and
@@ -209,7 +209,7 @@ No separate API hostname is routed; only the UI host is published.
 Build and deploy through native Compose:
 
 ```bash
-docker build --network host -t speak:1.7.4 .
+docker build --network host -t speak:1.7.7 .
 sudo cp compose.yaml /opt/speak/docker-compose.yaml
 docker compose -f /opt/speak/docker-compose.yaml config
 docker compose -f /opt/speak/docker-compose.yaml up -d

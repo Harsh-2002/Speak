@@ -54,6 +54,14 @@ or secrets to Git, build layers, tests, logs or chat.
 - Never expose `/v1/models`, `/inference`, `/load`, `/backends`, engine ports or secrets
   through the public UI or reverse proxy.
 
+## Ask Lab voice relay
+
+- `POST /v1/voice/requests` is optional and owner-keyed; keep the existing Shortcut contract (`id` + `text`, JSON), `202` acknowledgement after durable save, and STT model routes unchanged.
+- Outbound notification bodies are converted to plain text before delivery (Markdown emphasis/headings/links/code fences stripped; line breaks, lists and Unicode preserved; trimmed to 420 runes after conversion). Keep the full reply in OpenCode; ordinary acknowledgements and errors stay clear.
+- Assistant chat state lives in `session.json` in the voice state directory. Only an authoritative OpenCode 404 `SessionNotFoundError` may trigger recreation; use persisted idempotent session IDs and `msg_voice_<request-id>` message IDs. Never replay a submitted or outcome-uncertain request to a replacement chat; notify that completion could not be verified and route fresh requests to the replacement.
+- `SPEAK_VOICE_SESSION` is the operator override and takes precedence over stale persisted replacements on restart. Preserve the notification channel (Home Assistant companion) and existing assistant agent/model/workspace configuration.
+- Run `go test ./...` for the voice/session/notification tests; integration checks must use isolated temporary sessions/state and delete only the temporary OpenCode sessions they create.
+
 ## Runtime and security constraints
 
 - Models are mounted read-only under `/var/lib/speak/models`; keep their checksums pinned.
