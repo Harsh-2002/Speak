@@ -44,7 +44,7 @@ wait_for_engine() {
 cd /opt/crispasr
 
 # Both engines listen only on loopback. The UI is the only ingress.
-engine_env=(env -u ASR_API_KEY -u SPEAK_VOICE_KEY -u SPEAK_VOICE_OPENCODE_AUTH -u SPEAK_VOICE_PUSH_TOKEN)
+engine_env=(env -u ASR_API_KEY -u SPEAK_VOICE_KEY -u SPEAK_VOICE_OPENCODE_AUTH -u SPEAK_VOICE_PUSH_TOKEN -u SPEAK_VOICE_HOME_TOKEN)
 "${engine_env[@]}" /opt/crispasr/crispasr \
   --server \
   --host 127.0.0.1 \

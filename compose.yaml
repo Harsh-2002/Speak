@@ -1,7 +1,7 @@
 name: speak
 services:
   stt:
-    image: speak:1.7.5
+    image: speak:1.7.6
     pull_policy: never
     container_name: stt
     restart: unless-stopped
@@ -16,7 +16,7 @@ services:
       MAX_UPLOAD_MB: "70"
       MAX_AUDIO_SECONDS: "600"
       GLOBAL_REQUESTS_PER_HOUR: "60"
-      APP_VERSION: "1.7.5"
+      APP_VERSION: "1.7.6"
       CRISPASR_API_KEYS: ${SPEAK_ENGINE_API_KEYS}
       ASR_API_KEY: ${SPEAK_UI_API_KEY}
     mem_limit: 2g
