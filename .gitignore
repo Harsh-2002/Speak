@@ -6,6 +6,7 @@ secrets.env
 models/
 build/
 asr-ui
+speak
 *.log
 .DS_Store
 screenshots/

@@ -1029,7 +1029,7 @@ func findProcessPIDs() (int, int) {
 		if strings.Contains(line, "/opt/crispasr/crispasr") {
 			engine = pid
 		}
-		if strings.Contains(line, "/opt/stt/asr-ui") {
+		if strings.Contains(line, "/opt/speak/speak") {
 			ui = pid
 		}
 	}
@@ -1798,6 +1798,6 @@ func main() {
 		server.Handler = mux
 		go voice.run(context.Background())
 	}
-	log.Printf("asr-ui listening on %s with backend %s", server.Addr, asrURL)
+	log.Printf("speak listening on %s with backend %s", server.Addr, asrURL)
 	log.Fatal(server.ListenAndServe())
 }

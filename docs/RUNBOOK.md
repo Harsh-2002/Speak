@@ -8,9 +8,9 @@ Compose container runs the UI and both model engines; no GPU dependency.
 
 - UI: `https://speak.example.com` (public, no login, rate-limited)
 - Direct API: `POST https://speak.example.com/v1/transcribe` (public, Bearer key required; `model=cohere` default or `model=maya`)
-- Stack: native Compose at `/opt/speak` · one `stt` container running the UI and both
+- Stack: native Compose at `/opt/speak` · one `speak` container running the UI and both
   engines on container loopback (`127.0.0.1:8080` Cohere, `127.0.0.1:8081` Maya)
-- Image: `speak:1.7.7` (`sha256:f92e42ebec3ba3fd65191ef651bf0521d1d3b1318fd868bcc7eb84ffe20f90dd`),
+- Image: `speak:1.7.8` (`sha256:b25269c3aed19afcebddbdf2c8b42ccd884c914c50ff8e532ffd65222fbb6b0b`),
   built on `crispasr:0.8.57-cpu` with a static UI binary and a small shell supervisor
 - Runtime: CrispASR 0.8.57 CPU build, `cohere_v2` and `qwen3` backends
 - Models: `CohereLabs/cohere-transcribe-2.0-nano` (Q4_K, 271 MiB) and
@@ -45,7 +45,7 @@ Compose container runs the UI and both model engines; no GPU dependency.
 - **Two engines, one container.** Qwen3-ASR and Cohere use different runtimes and model
   files. Both listen only on container loopback, so neither is reachable from the Docker
   network or the public host. The UI serializes one job at a time across both models and
-  is the only ingress. This replaced the former two-container `asr-ui`/`asr-maya` split on
+  is the only ingress. This replaced the former two-container UI/engine split on
   14 December 2026.
 
 ## Measured performance
@@ -169,7 +169,7 @@ private `asr` hostname or UI.
   and resize. There is no server-side transcript store, account, or sync. Browser
   storage is origin-isolated but not encrypted at rest; clearing site data clears
   history.
-- The browser never receives an ASR key. `stt` injects the upstream key server-side for
+- The browser never receives an engine key. `speak` injects the upstream key server-side for
   `POST /api/transcribe`. The keyed `/v1/transcribe` path forwards the caller's Bearer
   header to the selected engine; the engine validates it.
 - The proxy rebuilds multipart uploads with only `file`, `model`, an allowlisted
@@ -197,11 +197,11 @@ private `asr` hostname or UI.
 - UI assets are self-hosted (Inter variable font, hand-drawn SVG icons). No external
   fonts, scripts, analytics, or CDN requests.
 
-**Public exposure is the UI plus the keyed engine endpoint.** Caddy has a positive `stt` path
+**Public exposure is the UI plus the keyed engine endpoint.** Caddy has a positive `speak` path
 allowlist for the UI, `/api/*`, `/stats*`, and `POST /v1/transcribe` for the phone
 Shortcut. The browser routes are free/public and rate-limited even if called by a
 script. All other `/v1/*`, `/health`, `/inference*`, `/backends`, `/load`, and engine
-management paths are not routed on `stt`; the engines listen only on container loopback.
+management paths are not routed on `speak`; the engines listen only on container loopback.
 No separate API hostname is routed; only the UI host is published.
 
 ## Deployment
@@ -209,7 +209,7 @@ No separate API hostname is routed; only the UI host is published.
 Build and deploy through native Compose:
 
 ```bash
-docker build --network host -t speak:1.7.7 .
+docker build --network host -t speak:1.7.8 .
 sudo cp compose.yaml /opt/speak/docker-compose.yaml
 docker compose -f /opt/speak/docker-compose.yaml config
 docker compose -f /opt/speak/docker-compose.yaml up -d
@@ -221,7 +221,7 @@ The supervisor starts Cohere on `127.0.0.1:8080` and Maya on `127.0.0.1:8081`, w
 both health endpoints, then starts the UI on `0.0.0.0:3000` (the only exposed port). If
 either engine or the UI exits, `wait -n` stops the siblings and the container exits; Docker
 `restart: unless-stopped` applies. The Docker healthcheck runs
-`/opt/stt/asr-ui --healthcheck`, which calls `/api/health`; that endpoint checks both
+`/opt/speak/speak --healthcheck`, which calls `/api/health`; that endpoint checks both
 engines.
 
 The engines receive `CRISPASR_API_KEYS` and not `ASR_API_KEY`; the UI receives
@@ -250,13 +250,13 @@ upload-size checks; the UI inserts the upstream key server-side.
 
 | Path | Auth | Purpose |
 |---|---|---|
-| `GET /` on `stt` | none (public) | web UI |
-| `POST /api/transcribe` on `stt` | none (public, queued/rate-limited) | UI proxy → Cohere or Maya, key injected server-side |
-| `GET /api/health` on `stt` | none (public) | UI + both engine health |
-| `GET /api/stats` on `stt` | none (public) | public aggregate service metrics |
-| `GET /stats` on `stt` | none (public) | visual stats dashboard |
-| `GET /api/queue/{job}` on `stt` | none (public) | queue position only; `X-Job-Id` is sent by the UI |
-| `POST /v1/transcribe` on `stt` | Bearer | Shortcut/direct API; `model=cohere` (default) or `model=maya` |
+| `GET /` on `speak` | none (public) | web UI |
+| `POST /api/transcribe` on `speak` | none (public, queued/rate-limited) | UI proxy → Cohere or Maya, key injected server-side |
+| `GET /api/health` on `speak` | none (public) | UI + both engine health |
+| `GET /api/stats` on `speak` | none (public) | public aggregate service metrics |
+| `GET /stats` on `speak` | none (public) | visual stats dashboard |
+| `GET /api/queue/{job}` on `speak` | none (public) | queue position only; `X-Job-Id` is sent by the UI |
+| `POST /v1/transcribe` on `speak` | Bearer | Shortcut/direct API; `model=cohere` (default) or `model=maya` |
 | `GET /internal/stats` on container loopback | none (not routed) | aggregate metrics plus limits and process detail |
 
 ```bash
@@ -306,9 +306,9 @@ aggregate throughput gain on this CPU.
 - No native streaming and no speaker diarization. Word timestamps are supported by the
   model/runtime; this deployment returns text/segment timestamps, not per-word karaoke.
 - CPU-only by design; do not add a GPU device to this stack.
-- The public UI has no login by design. The reverse proxy exposes UI/static and `/api/*` on `stt`, plus
+- The public UI has no login by design. The reverse proxy exposes UI/static and `/api/*` on `speak`, plus
   exactly one keyed transcription endpoint. Never route any other `/v1/*`, `/inference`, `/load`,
-  `/backends`, or management path onto `stt`.
+  `/backends`, or management path onto `speak`.
 
 ## Public keyed endpoint for the phone Shortcut (13 December 2026)
 
@@ -317,7 +317,7 @@ proxy routes only `POST /v1/transcribe` on `speak.example.com` before the public
 handler: other methods get 405; a request without an `Authorization: Bearer` header gets
 401 at the proxy and never reaches the UI; the body is capped at 20 MB; the UI validates
 the model, forwards the header to the selected engine, and the engine still validates the
-key. Every other path on `stt` is unchanged. There is no proxy-level rate limit, so the key
+key. Every other path on `speak` is unchanged. There is no proxy-level rate limit, so the key
 is the control. Use a dedicated key from your password manager so it can be revoked
 without touching the UI proxy or other clients.
 
@@ -334,7 +334,7 @@ The menu is one extra tap and is reliable. Automatic audio language detection is
 by the current stack; it would need a separate LID model and would still need a fallback.
 A 14 s Cohere clip returns in about 1 s; Maya Hinglish is slower (about 5–6 s for 7.8 s).
 
-Revoke: remove that key from the list in your env file, recreate `stt`, and delete the
+Revoke: remove that key from the list in your env file, recreate `speak`, and delete the
 password-manager entry. Disable the keyed route in your reverse proxy to remove the
 exposure.
 
@@ -342,14 +342,14 @@ Verified 14 December 2026 on the one-container deployment: 200 with keyed Cohere
 `/v1/transcribe`, 200 with keyed Maya Hinglish (JSON and text), 400 for keyed Maya
 English, 401 for
 missing/wrong key, 405 for GET, 404 for other `/v1` paths through the UI, 403 for
-`/v1/models` and `/backends` on the public host, `stt` UI 200, both engines healthy. The
+`/v1/models` and `/backends` on the public host, `speak` UI 200, both engines healthy. The
 the real iPhone Shortcut remains a manual final check.
 
 ## Files
 
 - `Dockerfile` — multi-stage UI + CrispASR runtime image
 - `single/run.sh` — three-process supervisor (Cohere, Maya, UI)
-- `compose.yaml` — one-service native Compose stack (`stt`)
+- `compose.yaml` — one-service native Compose stack (`speak`)
 - `backend/main.go` — static server, duration probe, key-injecting proxy,
   keyed `/v1` pass-through, health checks, and Maya romanization
 - `backend/main_test.go` — romanization, language-mode, and fallback tests
@@ -378,13 +378,13 @@ Runtime update:
 3. `docker build --network host -t speak:<version> .`
 4. Update the image tag in `compose.yaml`, then `docker compose -f /opt/speak/docker-compose.yaml up -d`.
 5. Verify `/api/health`, Cohere and Maya modes, the keyed API, the container health check,
-   and `docker stats stt`; keep the previous image until it passes.
+   and `docker stats speak`; keep the previous image until it passes.
 
 UI update:
 
 1. Edit `backend/` and/or `frontend/`, then rebuild the image:
    `docker build --network host -t speak:<version> .`.
-2. Update `stt.image` in `compose.yaml`, then `docker compose -f /opt/speak/docker-compose.yaml up -d`.
+2. Update `speak.image` in `compose.yaml`, then `docker compose -f /opt/speak/docker-compose.yaml up -d`.
 3. Verify `/`, Cohere and Maya model/language choices, upload/recording, Roman Hinglish
    rendering, copy/delete/clear, queue feedback, the `Latest` pill, and history
    persistence.

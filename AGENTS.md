@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Speak is the standalone repository for the STT application: Go UI/API, model supervisor,
+Speak is the standalone repository for the Speak application: Go UI/API, model supervisor,
 Docker build files, Compose template, static assets and operational documentation. The
 service runs Cohere Nano and Maya Q4_K on CPU in one container. Keep changes scoped and
 preserve the public contract and privacy properties.
@@ -13,7 +13,7 @@ preserve the public contract and privacy properties.
 - `frontend/` — browser HTML/CSS/JS, fonts, icons and embed package
 - `single/run.sh` — starts Cohere (:8080), Maya (:8081) and UI (:3000), health-gates engines, stops siblings on failure
 - `Dockerfile` — multi-stage application image (Go UI + CrispASR-based engine runtime)
-- `compose.yaml` — one-service deployment template (`stt`)
+- `compose.yaml` — one-service deployment template (`speak`)
 - `docs/RUNBOOK.md` — detailed operations, API, models, benchmarks, limitations
 - `licenses/`, `backend/GOMANIZE-NOTICE.md`, `frontend/OFL*.txt` — third-party attribution
 - Model weights and runtime secrets are never committed; they live outside the repo.
@@ -56,7 +56,7 @@ or secrets to Git, build layers, tests, logs or chat.
 
 ## Ask Lab voice relay
 
-- `POST /v1/voice/requests` is optional and owner-keyed; keep the existing Shortcut contract (`id` + `text`, JSON), `202` acknowledgement after durable save, and STT model routes unchanged.
+- `POST /v1/voice/requests` is optional and owner-keyed; keep the existing Shortcut contract (`id` + `text`, JSON), `202` acknowledgement after durable save, and Speak model routes unchanged.
 - Outbound notification bodies are converted to plain text before delivery (Markdown emphasis/headings/links/code fences stripped; line breaks, lists and Unicode preserved; trimmed to 420 runes after conversion). Keep the full reply in OpenCode; ordinary acknowledgements and errors stay clear.
 - Assistant chat state lives in `session.json` in the voice state directory. Only an authoritative OpenCode 404 `SessionNotFoundError` may trigger recreation; use persisted idempotent session IDs and `msg_voice_<request-id>` message IDs. Never replay a submitted or outcome-uncertain request to a replacement chat; notify that completion could not be verified and route fresh requests to the replacement.
 - `SPEAK_VOICE_SESSION` is the operator override and takes precedence over stale persisted replacements on restart. Preserve the notification channel (Home Assistant companion) and existing assistant agent/model/workspace configuration.

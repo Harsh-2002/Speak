@@ -73,14 +73,14 @@ MAYA_PID=$!
 wait_for_engine "Cohere" "$COHERE_PID" 8080
 wait_for_engine "Maya" "$MAYA_PID" 8081
 
-cd /opt/stt
+cd /opt/speak
 env -u CRISPASR_API_KEYS \
   ASR_URL=http://127.0.0.1:8080 \
   MAYA_URL=http://127.0.0.1:8081 \
   MAX_UPLOAD_MB="${MAX_UPLOAD_MB:-70}" \
   MAX_AUDIO_SECONDS="${MAX_AUDIO_SECONDS:-600}" \
   GLOBAL_REQUESTS_PER_HOUR="${GLOBAL_REQUESTS_PER_HOUR:-60}" \
-  /opt/stt/asr-ui &
+  /opt/speak/speak &
 UI_PID=$!
 
 set +e

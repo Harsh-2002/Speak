@@ -21,7 +21,7 @@ Browser UI / API client
    Caddy (TLS + access)
           │
           ▼
-   stt container (:3000 UI)
+   speak container (:3000 UI)
      ├─ Go UI / API proxy
      ├─ Cohere engine  (127.0.0.1:8080, cohere_v2)
      └─ Maya engine    (127.0.0.1:8081, qwen3)
@@ -94,7 +94,7 @@ Maya returns Roman-script output. Maya English is not offered; use Cohere. The o
 
 ```bash
 curl -s https://speak.example.com/v1/transcribe \
-  -H "Authorization: Bearer $STT_API_KEY" \
+  -H "Authorization: Bearer $SPEAK_API_KEY" \
   -F "file=@voice-note.m4a" \
   -F "model=cohere" \
   -F "language=en" \
@@ -103,7 +103,7 @@ curl -s https://speak.example.com/v1/transcribe \
 
 ```bash
 curl -s https://speak.example.com/v1/transcribe \
-  -H "Authorization: Bearer $STT_API_KEY" \
+  -H "Authorization: Bearer $SPEAK_API_KEY" \
   -F "file=@voice-note.m4a" \
   -F "model=maya" \
   -F "language=hinglish" \
@@ -140,12 +140,12 @@ node --check frontend/app.js
 bash -n single/run.sh
 
 # Application image (CrispASR base image must exist locally)
-docker build --network host -t speak:1.7.7 .
+docker build --network host -t speak:1.7.8 .
 ```
 
 ## Deployment
 
-The `compose.yaml` template runs one service (`stt`) on an external `proxy` network,
+The `compose.yaml` template runs one service (`speak`) on an external `proxy` network,
 mounts `${SPEAK_MODELS_DIR:-/var/lib/speak/models}:/models:ro`, and reads two runtime
 secrets:
 
@@ -158,4 +158,4 @@ Copy `.env.example` to a protected `.env` or pass an env file; never commit it. 
 behind your own reverse proxy at `speak.example.com` (dummy URL; replace it with your
 domain). Host-specific deployment details are intentionally kept outside this repository.
 
-Image version: `speak:1.7.7` (see `Dockerfile`/`compose.yaml`).
+Image version: `speak:1.7.8` (see `Dockerfile`/`compose.yaml`).
