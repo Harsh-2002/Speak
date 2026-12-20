@@ -1,7 +1,7 @@
 name: speak
 services:
   speak:
-    image: speak:1.7.8
+    image: speak:1.8.0
     pull_policy: never
     container_name: speak
     restart: unless-stopped
@@ -13,10 +13,11 @@ services:
       HOME: /tmp
       ASR_URL: http://127.0.0.1:8080
       MAYA_URL: http://127.0.0.1:8081
+      KIRINKI_URL: http://kirinki:8000
       MAX_UPLOAD_MB: "70"
       MAX_AUDIO_SECONDS: "600"
       GLOBAL_REQUESTS_PER_HOUR: "60"
-      APP_VERSION: "1.7.8"
+      APP_VERSION: "1.8.0"
       CRISPASR_API_KEYS: ${SPEAK_ENGINE_API_KEYS}
       ASR_API_KEY: ${SPEAK_UI_API_KEY}
     mem_limit: 2g
@@ -30,6 +31,7 @@ services:
       - "3000"
     networks:
       - proxy
+      - voice
     healthcheck:
       test: [CMD, /opt/speak/speak, --healthcheck]
       interval: 30s
@@ -44,6 +46,49 @@ services:
     labels:
       com.centurylinklabs.watchtower.enable: "false"
 
+  kirinki:
+    image: speak-kirinki:0.1.0
+    pull_policy: never
+    container_name: kirinki
+    restart: unless-stopped
+    read_only: true
+    user: "10001:10001"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      HOME: /tmp
+      KIRINKI_MODEL_DIR: /models/kirinki
+      KIRINKI_THREADS: "4"
+      KIRINKI_PORT: "8000"
+      MAX_UPLOAD_MB: "70"
+      CRISPASR_API_KEYS: ${SPEAK_ENGINE_API_KEYS}
+    mem_limit: 1g
+    memswap_limit: 1g
+    pids_limit: 128
+    tmpfs:
+      - /tmp:size=512m,mode=1777
+    volumes:
+      - ${SPEAK_MODELS_DIR:-/var/lib/speak/models}:/models:ro
+    expose:
+      - "8000"
+    networks:
+      - voice
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+    labels:
+      com.centurylinklabs.watchtower.enable: "false"
+
 networks:
   proxy:
+    external: true
+  voice:
     external: true

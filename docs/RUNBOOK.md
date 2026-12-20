@@ -4,23 +4,29 @@ Canonical runbook for the standalone Speak repository. Deployment-specific rever
 DNS and host configuration is kept outside this repository.
 
 CPU-only speech-to-text with a public voice-notes UI and one keyed direct API. One native
-Compose container runs the UI and both model engines; no GPU dependency.
+Compose stack runs the UI and two bundled engines in the main `speak` container; an
+optional experimental English-only Kirinki adapter runs in a separate private container.
+No GPU dependency.
 
 - UI: `https://speak.example.com` (public, no login, rate-limited)
-- Direct API: `POST https://speak.example.com/v1/transcribe` (public, Bearer key required; `model=cohere` default or `model=maya`)
-- Stack: native Compose at `/opt/speak` · one `speak` container running the UI and both
-  engines on container loopback (`127.0.0.1:8080` Cohere, `127.0.0.1:8081` Maya)
-- Image: `speak:1.7.8` (`sha256:b25269c3aed19afcebddbdf2c8b42ccd884c914c50ff8e532ffd65222fbb6b0b`),
-  built on `crispasr:0.8.57-cpu` with a static UI binary and a small shell supervisor
-- Runtime: CrispASR 0.8.57 CPU build, `cohere_v2` and `qwen3` backends
+- Direct API: `POST https://speak.example.com/v1/transcribe` (public, Bearer key required; `model=cohere` default, `model=maya`, or experimental `model=kirinki`)
+- Stack: native Compose at `/opt/speak` · main `speak` container running the UI and both
+  bundled engines on container loopback (`127.0.0.1:8080` Cohere, `127.0.0.1:8081` Maya);
+  optional `kirinki` container on the private `voice` network only (`kirinki:8000`)
+- Images: `speak:1.8.0` (built on `crispasr:0.8.57-cpu` with static UI binary and shell
+  supervisor) and experimental `speak-kirinki:0.1.0` (Python 3.12 + ONNX Runtime CPU + ffmpeg)
+- Runtime: CrispASR 0.8.57 CPU build with `cohere_v2` and `qwen3` backends; Kirinki uses ONNX Runtime CPU
 - Models: `CohereLabs/cohere-transcribe-2.0-nano` (Q4_K, 271 MiB) and
   `maya-research/maya-transcribe` converted to F16 GGUF and quantized to Q4_K (602 MiB).
-  Both Apache 2.0.
-- Data: `/var/lib/speak/models` (read-only in the container). API keys are interpolated by
+  Both Apache 2.0. Experimental `FeanorLabs/Kirinki-110M` ONNX INT8 English-only files
+  live under `/var/lib/speak/models/kirinki` (CC BY 4.0, derived from NVIDIA Parakeet).
+- Data: `/var/lib/speak/models` (read-only in the containers). API keys are interpolated by
   Compose from `/opt/speak/secrets.env` (`SPEAK_ENGINE_API_KEYS`,
-  comma-separated; `SPEAK_UI_API_KEY` is the UI proxy's upstream key).
+  comma-separated; `SPEAK_UI_API_KEY` is the UI proxy's upstream key). The same engine
+  key list is passed to the optional Kirinki adapter as `CRISPASR_API_KEYS`.
   Old Portainer-layout env files were removed during cleanup.
-- No server-side transcript state; history is IndexedDB in each browser only.
+- No server-side transcript state; history is IndexedDB in each browser only. Optional
+  Ask Lab state lives in `/var/lib/speak/voice`.
 
 ## Why this shape
 
@@ -42,11 +48,13 @@ Compose container runs the UI and both model engines; no GPU dependency.
   roughly twice as fast); `-ck 35` matches Cohere's native chunk length and was 14%
   faster than the default 30 s on a 6.8-minute file. Maya uses the same local Silero model
   and its own 30 s chunking.
-- **Two engines, one container.** Qwen3-ASR and Cohere use different runtimes and model
+- **Two bundled engines, one main container.** Qwen3-ASR and Cohere use different runtimes and model
   files. Both listen only on container loopback, so neither is reachable from the Docker
-  network or the public host. The UI serializes one job at a time across both models and
+  network or the public host. The UI serializes one job at a time across all models and
   is the only ingress. This replaced the former two-container UI/engine split on
-  14 December 2026.
+  14 December 2026. The optional experimental Kirinki adapter does run in a separate
+  read-only container on the private `voice` network and is reached only through the Go
+  gateway (`KIRINKI_URL`).
 
 ## Measured performance
 
@@ -108,12 +116,17 @@ keyed API share the same language mappings.
 
 ## Model selector and language modes
 
-The UI exposes exactly two models:
+The UI exposes two stable models plus one clearly marked experimental option:
 
 | Model | State | Role |
 |---|---|---|
 | Cohere Nano | enabled, default | English and 13 other languages; existing baseline |
 | Maya | enabled | Hindi and Hinglish; Q4_K GGUF on loopback |
+| Kirinki 110M | experimental, English-only | Separate ONNX CPU container behind the same gateway; speed comparison only |
+
+Kirinki is not the default and is not required for Speak startup or health. If `KIRINKI_URL`
+is empty the gateway returns 503 for `model=kirinki` while Cohere and Maya continue to work.
+See [`experimental/kirinki/README.md`](../experimental/kirinki/README.md) for the adapter.
 
 Maya is `maya-research/maya-transcribe` (Apache-2.0, revision
 `a7acd1a9e0a2476114e7456ef42a71fc3344fdb1`), converted to F16 GGUF with
@@ -140,9 +153,26 @@ runs in-process in milliseconds for successful Maya responses on `/api/transcrib
 the keyed `/v1` route with `model=maya`; Cohere responses and stored history are untouched.
 
 The UI stores the last valid choice per model (`asr-language-cohere`,
-`asr-language-maya`), migrates the older single `asr-language` value, and keeps the choice
-when switching models. Cohere keeps its existing Auto plus 14-language list. Cohere's
-worker rejects `hi`; Maya never returns Devanagari by default.
+`asr-language-maya`, `asr-language-kirinki`), migrates the older single `asr-language`
+value, and keeps the choice when switching models. Cohere keeps its existing Auto plus
+14-language list; Kirinki is English-only and defaults to `en`. Cohere's worker rejects
+`hi`; Maya never returns Devanagari by default; Kirinki rejects non-English language values.
+
+### Experimental Kirinki-110M English benchmark
+
+Kirinki is a separate English-only 110M FastConformer/TDT/CTC model (CC BY 4.0, derived
+from `nvidia/parakeet-tdt_ctc-110m` by Feanor Labs) running ONNX INT8 on CPU. On the same
+50 public Indian-English Monsoon clips (50 speakers, 21 states, 1,034 words) with 4 threads:
+
+| Model | WER | Mean latency | Pooled RTFx | Model disk |
+|---|---:|---:|---:|---:|
+| Cohere Nano Q4_K (default) | **4.64%** | 0.627 s | 13.68× | 270.5 MiB |
+| Kirinki-110M ONNX INT8 raw | 8.32% | **0.332 s** | **25.83×** | 184.1 MiB |
+
+Kirinki is faster but less accurate on varied Indian-accented English; the Edit-14M/ITN
+cleanup stage tested worse (9.57% WER), so only raw Stage-1 is deployed experimentally.
+The headline 74 MB Core ML size does not apply to Linux CPU; the ONNX files total 184.1 MiB.
+Keep Cohere as the English default.
 
 ## Web UI
 
@@ -157,10 +187,11 @@ private `asr` hostname or UI.
 - Search, export/import JSON, text export, settings (model, model-specific language,
   silence removal, Automatic/Light/Dark), and storage management live in the tabbed gear
   sheet.
-- Model selector: **Cohere Nano** (default, Auto + 13 languages) and **Maya**
-  (Hinglish, Hindi). The selected model and per-model language are stored locally and sent
-  as `model` and `language` on `/api/transcribe`. Missing model means Cohere; any other
-  model is rejected. Maya ignores the Cohere language list.
+- Model selector: **Cohere Nano** (default, Auto + 13 other languages), **Maya**
+  (Hinglish, Hindi), and experimental **Kirinki 110M** (English-only speed test).
+  The selected model and per-model language are stored locally and sent as `model` and
+  `language` on `/api/transcribe`. Missing model means Cohere; unknown models are
+  rejected. Maya ignores the Cohere language list; Kirinki accepts English only.
 - Historical Devanagari transcripts use the self-hosted Noto Sans Devanagari subset; no
   external font request.
 - History is stored **only** in the browser (IndexedDB). It reads chronologically:
@@ -209,11 +240,19 @@ No separate API hostname is routed; only the UI host is published.
 Build and deploy through native Compose:
 
 ```bash
-docker build --network host -t speak:1.7.8 .
+docker build --network host -t speak:1.8.0 .
+docker build --network host -f experimental/kirinki/Dockerfile -t speak-kirinki:0.1.0 .
+sudo docker network create --internal voice   # once per host if missing
 sudo cp compose.yaml /opt/speak/docker-compose.yaml
 docker compose -f /opt/speak/docker-compose.yaml config
 docker compose -f /opt/speak/docker-compose.yaml up -d
 ```
+
+Place the Kirinki model files under `/opt/speak/models/kirinki` (or the host
+`SPEAK_MODELS_DIR/kirinki` path) with world-readable permissions; they are mounted
+read-only. The optional `kirinki` service attaches only to the internal `voice` network;
+the `speak` gateway reaches it at `http://kirinki:8000`. If the experimental service is
+removed, remove its block/network and clear `KIRINKI_URL` in the `speak` environment.
 
 The engine base image `crispasr:0.8.57-cpu` is an external prerequisite and must exist locally. The repository has one application `Dockerfile`; CrispASR binaries and model weights are not in the repo.
 
@@ -251,12 +290,12 @@ upload-size checks; the UI inserts the upstream key server-side.
 | Path | Auth | Purpose |
 |---|---|---|
 | `GET /` on `speak` | none (public) | web UI |
-| `POST /api/transcribe` on `speak` | none (public, queued/rate-limited) | UI proxy → Cohere or Maya, key injected server-side |
-| `GET /api/health` on `speak` | none (public) | UI + both engine health |
+| `POST /api/transcribe` on `speak` | none (public, queued/rate-limited) | UI proxy → Cohere, Maya, or experimental Kirinki; key injected server-side |
+| `GET /api/health` on `speak` | none (public) | UI + both bundled engine health; optional `"kirinki":"ok|unavailable"` field |
 | `GET /api/stats` on `speak` | none (public) | public aggregate service metrics |
 | `GET /stats` on `speak` | none (public) | visual stats dashboard |
 | `GET /api/queue/{job}` on `speak` | none (public) | queue position only; `X-Job-Id` is sent by the UI |
-| `POST /v1/transcribe` on `speak` | Bearer | Shortcut/direct API; `model=cohere` (default) or `model=maya` |
+| `POST /v1/transcribe` on `speak` | Bearer | Shortcut/direct API; `model=cohere` (default), `model=maya`, or experimental `model=kirinki` |
 | `GET /internal/stats` on container loopback | none (not routed) | aggregate metrics plus limits and process detail |
 
 ```bash
@@ -276,13 +315,16 @@ curl -s https://speak.example.com/v1/transcribe \
   -F "response_format=json"
 ```
 
-The public UI's `/api/transcribe` accepts `file`, `model` (`cohere` or `maya`; absent
-means `cohere`; any other value is rejected), `language`, and `vad`. Cohere accepts
-`auto` or its 14 languages; Maya accepts `hinglish` or `hi`, with missing/auto/
-incompatible values falling back to `hi`. Maya English is not offered; use Cohere.
+The public UI's `/api/transcribe` accepts `file`, `model` (`cohere`, `maya`, or
+experimental `kirinki`; absent means `cohere`; any other value is rejected), `language`,
+and `vad`. Cohere accepts `auto` or its 14 languages; Maya accepts `hinglish` or `hi`,
+with missing/auto/incompatible values falling back to `hi`; Kirinki accepts `en` (or
+empty/`auto`, normalized to English). Maya English is not offered; use Cohere.
 The keyed `/v1` API accepts the same model selector: missing/empty means Cohere,
-`model=maya` routes to Maya, and an explicit Maya `language=en` is rejected. For Maya,
-`response_format` is limited to `json` or `text`; Cohere keeps the full format list.
+`model=maya` routes to Maya, `model=kirinki` routes to the experimental container, and an
+explicit Maya `language=en` is rejected. For Maya and Kirinki, `response_format` is
+limited to `json` or `text`; Cohere keeps the full format list. Kirinki rejects non-English
+language values with 400 and returns 503 if `KIRINKI_URL` is not configured.
 
 OpenAI-compatible fields are supported on `/v1`, including `language`, `response_format`
 (`json`, `verbose_json`, `text`, `srt`, `vtt`), `vad`, `chunk_seconds`, and `hotwords`.
@@ -298,11 +340,13 @@ aggregate throughput gain on this CPU.
   benefits from the engine's own limits. The container `/tmp` is a 1 GB tmpfs; ffmpeg
   temp files are removed after each request. The UI stages at most 70 MB while
   normalizing the multipart body.
-- One container, 2 GB memory, 1 GB `/tmp`, 448 pids. Both engines and the UI are read-only
-  roots, non-root UID 10001, all capabilities dropped.
+- The main container is read-only, non-root UID 10001, all capabilities dropped, 2 GB
+  memory, 1 GB `/tmp`, 448 pids. The optional experimental Kirinki container is separately
+  read-only, non-root UID 10001, 1 GB memory, 512 MiB `/tmp`, 128 pids, attached only to
+  the internal `voice` network; its port is never published.
 - Cohere supports 14 languages: English, French, German, Italian, Spanish, Portuguese,
   Greek, Dutch, Polish, Mandarin, Japanese, Korean, Vietnamese, Arabic. **No Hindi.**
-  Maya is the Hindi/Hinglish path; it is not an English-first model.
+  Maya is the Hindi/Hinglish path; Kirinki is experimental English-only.
 - No native streaming and no speaker diarization. Word timestamps are supported by the
   model/runtime; this deployment returns text/segment timestamps, not per-word karaoke.
 - CPU-only by design; do not add a GPU device to this stack.
@@ -345,14 +389,30 @@ missing/wrong key, 405 for GET, 404 for other `/v1` paths through the UI, 403 fo
 `/v1/models` and `/backends` on the public host, `speak` UI 200, both engines healthy. The
 the real iPhone Shortcut remains a manual final check.
 
+Verified 20 December 2026 with the experimental Kirinki option deployed:
+`speak:1.8.0` and `speak-kirinki:0.1.0` both healthy; `/api/health` returns
+`{"kirinki":"ok","status":"ok"}`; the Speak UI exposes Cohere (default), Maya and
+Kirinki 110M, and a Playwright upload selected Kirinki with English, produced the
+transcript, saved browser history and logged zero console errors; browser `/api/transcribe`
+returned 200 for both default Cohere and `model=kirinki`; keyed `/v1/transcribe` returned
+200 JSON/text for Cohere, Maya Hinglish and Kirinki; Kirinki rejected `language=hi` and
+`response_format=srt` with 400; missing auth returned 401; Ask Lab unauthenticated
+`/v1/voice/requests` returned 401; `/v1/models` and `/backends` returned 403. The physical
+iPhone Shortcut remains a manual final check.
+
 ## Files
 
 - `Dockerfile` — multi-stage UI + CrispASR runtime image
-- `single/run.sh` — three-process supervisor (Cohere, Maya, UI)
-- `compose.yaml` — one-service native Compose stack (`speak`)
+- `single/run.sh` — three-process supervisor (Cohere, Maya, UI) inside the main container
+- `experimental/kirinki/` — separate experimental Python/ONNX CPU adapter (`server.py`,
+  `kirinki_onnx.py`, `requirements.txt`, `Dockerfile`, `README.md`)
+- `compose.yaml` — two-service native Compose stack (`speak` + optional experimental `kirinki`)
 - `backend/main.go` — static server, duration probe, key-injecting proxy,
-  keyed `/v1` pass-through, health checks, and Maya romanization
-- `backend/main_test.go` — romanization, language-mode, and fallback tests
+  keyed `/v1` pass-through, health checks, model routing (Cohere, Maya, experimental Kirinki),
+  and Maya romanization
+- `backend/main_test.go` / `backend/kirinki_test.go` — romanization, language-mode,
+  fallback, Kirinki routing/validation tests
+- `licenses/kirinki-LICENSE.txt`, `licenses/kirinki-NOTICE.txt` — experimental model attribution
 - `backend/GOMANIZE-NOTICE.md` — romanizer attribution and licenses
 - `frontend/` — main UI plus `stats.html`, `stats.css`, `stats.js`, and the Noto Devanagari subset
 - External reverse-proxy config — public UI plus one keyed API route
@@ -389,10 +449,30 @@ UI update:
    rendering, copy/delete/clear, queue feedback, the `Latest` pill, and history
    persistence.
 
+Kirinki experimental update:
+
+1. Model files are under `/var/lib/speak/models/kirinki`: `encoder.int8.onnx`,
+   `decoder.onnx`, `joint_decision.onnx`, `mel_frontend.npz`, `parakeet_vocab.json`.
+   Verify checksums from the pinned Hugging Face revision before replacing; keep them
+   world-readable under the read-only `/models` mount.
+2. Build the adapter if its code changed:
+   `docker build --network host -f experimental/kirinki/Dockerfile -t speak-kirinki:<version> .`
+   and update the `kirinki.image` tag in `compose.yaml`.
+3. Apply with the existing stack helper (`scripts/stack up asr kirinki`, then
+   `scripts/stack up asr speak` when the gateway changed). Keep `speak:1.7.8` and
+   `speak-kirinki` previous images available for rollback; verify `/api/health` shows
+   `"kirinki":"ok"` and exercise `model=kirinki` through the browser and keyed routes.
+   Removing the experimental service must not require changing Cohere/Maya or Caddy.
+
 ## Checksums
 
 ```
 nano-q4.gguf             8371a9b6f043166d2775094de78bf070f949959abb5739be247c5300b8deb3b6
 ggml-silero-v6.3.0.bin   93ecafbf3a42360a17ae2149ed24745587ce599d981c386ea48ab6fabcffdbd1
 maya-transcribe-q4_k.gguf  1abbd18d5bb5f23d91dc2d3a792088aa89052b8cdaa1b15ef54fd8e404d545ac
+kirinki/encoder.int8.onnx  7d5d22f4701e9fe4d583f43d76e3c264f3b0d2df521e55c23d1b62cc30bfc749
+kirinki/decoder.onnx       dbae2589277970ed042b78ba9bf7f53d7f6f9564093822d720e2d075d8c2068a
+kirinki/joint_decision.onnx 9d3506b033dd8b77f6ebc9f036da730952f9660130607a3cc5b5fd13deaae8bc
+kirinki/mel_frontend.npz   25bb17e39c9eba0abcde867b11e5c0de6d20f05959131f5bf43adc6f9b82a845
+kirinki/parakeet_vocab.json e98fcf64e05e1e2d67941a35e8034034b672773f33a28e6d1414a304ced5ecad
 ```

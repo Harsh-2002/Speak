@@ -28,9 +28,13 @@
     ["hinglish", "Hinglish", "Hindi + English speech; Roman Hinglish out. Uses a Hindi recognition hint; English words stay in English."],
     ["hi", "Hindi", "Hindi speech; Roman Hindi out. Uses a Hindi recognition hint; English words are transliterated."],
   ];
+  const KIRINKI_LANGUAGE_OPTIONS = [
+    ["en", "English", "Experimental English-only model. Runs in a separate CPU container."],
+  ];
   const LANGUAGE_OPTIONS_BY_MODEL = {
     cohere: COHERE_LANGUAGE_OPTIONS,
     maya: MAYA_LANGUAGE_OPTIONS,
+    kirinki: KIRINKI_LANGUAGE_OPTIONS,
   };
   const THEME_OPTIONS = [
     ["system", "Automatic"],
@@ -40,7 +44,13 @@
   const MODEL_OPTIONS = [
     ["cohere", "Cohere Nano", "English and 13 other languages"],
     ["maya", "Maya", "Hindi and Hinglish"],
+    ["kirinki", "Kirinki 110M", "Experimental English-only CPU model"],
   ];
+  const MODEL_NOTES = {
+    cohere: "Cohere is the fast multilingual default. Maya is for Hindi and Hinglish. Kirinki 110M is experimental and English-only.",
+    maya: "Maya is for Hindi and Hinglish, with Roman-script output. Cohere remains the default.",
+    kirinki: "Kirinki 110M is an experimental English-only speed test. It runs in a separate CPU container.",
+  };
   const EMPTY_VARIANTS = [
     ["Speak.", "It becomes text."],
     ["Talk.", "It becomes notes."],
@@ -91,6 +101,7 @@
     sheetBody: $("sheet-body"),
     sheetTabs: Array.from(document.querySelectorAll(".sheet-tab")),
     modelChips: $("model-chips"),
+    modelNote: $("model-note"),
     langChips: $("lang-chips"),
     languageNote: $("language-note"),
     vad: $("vad"),
@@ -152,7 +163,7 @@
   let pinnedToLatest = true;
   let latestScrollUntil = 0;
   let settings = { model: "cohere", language: "auto", vad: true, theme: "system" };
-  let languageByModel = { cohere: "auto", maya: "hi" };
+  let languageByModel = { cohere: "auto", maya: "hi", kirinki: "en" };
 
   const newId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
 
@@ -808,7 +819,9 @@
   }
 
   function defaultLanguage(model) {
-    return model === "maya" ? "hi" : "auto";
+    if (model === "maya") return "hi";
+    if (model === "kirinki") return "en";
+    return "auto";
   }
 
   function validLanguage(model, value) {
@@ -818,8 +831,13 @@
   function languageNote(model, value) {
     const option = languageOptions(model).find(([optionValue]) => optionValue === value);
     if (model === "maya") return option ? option[2] : MAYA_LANGUAGE_OPTIONS[1][2];
+    if (model === "kirinki") return "Kirinki 110M is experimental English-only. It runs in a separate CPU container.";
     if (value === "auto") return "Auto detects the spoken language. Cohere supports 14 languages; no Hindi.";
     return `${option ? option[1] : value} is sent as Cohere's language hint. Auto is the default.`;
+  }
+
+  function renderModelNote() {
+    if (els.modelNote) els.modelNote.textContent = MODEL_NOTES[settings.model] || MODEL_NOTES.cohere;
   }
 
   function persistLanguage(model, value) {
@@ -849,6 +867,7 @@
     for (const chip of els.modelChips.querySelectorAll(".chip")) {
       chip.setAttribute("aria-pressed", String(chip.dataset.value === value));
     }
+    renderModelNote();
     renderLanguage();
   }
 
@@ -882,6 +901,7 @@
       const legacyLanguage = localStorage.getItem("asr-language");
       const storedCohere = localStorage.getItem("asr-language-cohere");
       const storedMaya = localStorage.getItem("asr-language-maya");
+      const storedKirinki = localStorage.getItem("asr-language-kirinki");
       const cohere = validLanguage("cohere", storedCohere)
         ? storedCohere
         : validLanguage("cohere", legacyLanguage)
@@ -892,16 +912,19 @@
         : validLanguage("maya", legacyLanguage)
           ? legacyLanguage
           : "hi";
-      languageByModel = { cohere, maya };
+      const kirinki = validLanguage("kirinki", storedKirinki) ? storedKirinki : "en";
+      languageByModel = { cohere, maya, kirinki };
       settings.language = languageByModel[settings.model];
       persistLanguage("cohere", cohere);
       persistLanguage("maya", maya);
+      persistLanguage("kirinki", kirinki);
       const vad = localStorage.getItem("asr-vad");
       if (vad === "0" || vad === "1") settings.vad = vad === "1";
     } catch (error) {
       /* Defaults. */
     }
     buildChips(els.modelChips, MODEL_OPTIONS, settings.model, setModel);
+    renderModelNote();
     renderLanguage();
     buildChips(els.themeChips, THEME_OPTIONS, settings.theme, applyTheme);
     setVad(settings.vad);
