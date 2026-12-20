@@ -65,10 +65,6 @@ func validCohereLanguage(language string) bool {
 	return language == "" || language == "auto" || cohereLanguages[language]
 }
 
-func validKirinkiLanguage(language string) bool {
-	return language == "" || language == "auto" || language == "en"
-}
-
 func resolveMayaMode(language string) mayaMode {
 	switch language {
 	case "hinglish":
@@ -80,7 +76,7 @@ func resolveMayaMode(language string) mayaMode {
 	}
 }
 
-func keyedTranscriptionHandler(asrURL, mayaURL, kirinkiURL string, client *http.Client, romanizer *gomanize.Gomanize) http.HandlerFunc {
+func keyedTranscriptionHandler(asrURL, mayaURL string, client *http.Client, romanizer *gomanize.Gomanize) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			w.Header().Set("Allow", "POST")
@@ -119,7 +115,6 @@ func keyedTranscriptionHandler(asrURL, mayaURL, kirinkiURL string, client *http.
 
 		targetURL := asrURL
 		maya := false
-		kirinki := false
 		context := ""
 		switch model {
 		case "cohere":
@@ -150,21 +145,6 @@ func keyedTranscriptionHandler(asrURL, mayaURL, kirinkiURL string, client *http.
 				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Maya supports response_format=json or text"})
 				return
 			}
-		case "kirinki":
-			if kirinkiURL == "" {
-				writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Kirinki is not available on this server; use Cohere."})
-				return
-			}
-			if !validKirinkiLanguage(language) {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Kirinki is English-only; use language=en"})
-				return
-			}
-			if responseFormat != "json" && responseFormat != "text" {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Kirinki supports response_format=json or text"})
-				return
-			}
-			targetURL = kirinkiURL
-			kirinki = true
 		default:
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unsupported model"})
 			return
@@ -195,8 +175,6 @@ func keyedTranscriptionHandler(asrURL, mayaURL, kirinkiURL string, client *http.
 		if maya {
 			_ = writer.WriteField("language", language)
 			_ = writer.WriteField("context", context)
-		} else if kirinki {
-			_ = writer.WriteField("language", "en")
 		} else if language != "" && language != "auto" {
 			_ = writer.WriteField("language", language)
 		}
@@ -1261,7 +1239,7 @@ func staticHandler(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(body)
 }
 
-func newServer(asrURL, mayaURL, kirinkiURL, apiKey string) *http.Server {
+func newServer(asrURL, mayaURL, apiKey string) *http.Server {
 	client := &http.Client{
 		Timeout: 15 * time.Minute,
 		Transport: &http.Transport{
@@ -1285,7 +1263,7 @@ func newServer(asrURL, mayaURL, kirinkiURL, apiKey string) *http.Server {
 	go resources.run()
 
 	mux := http.NewServeMux()
-	keyed := keyedTranscriptionHandler(asrURL, mayaURL, kirinkiURL, client, mayaRomanizer)
+	keyed := keyedTranscriptionHandler(asrURL, mayaURL, client, mayaRomanizer)
 	mux.HandleFunc("/v1/transcribe", keyed)
 	statsHandler := func(internal bool) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
@@ -1434,37 +1412,28 @@ func newServer(asrURL, mayaURL, kirinkiURL, apiKey string) *http.Server {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()
-		healthy := func(upstream string) bool {
-			request, err := http.NewRequestWithContext(ctx, http.MethodGet, upstream+"/health", nil)
-			if err != nil {
-				return false
-			}
-			response, err := client.Do(request)
-			if err != nil {
-				return false
-			}
-			_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
-			_ = response.Body.Close()
-			return response.StatusCode == http.StatusOK
-		}
 		for _, upstream := range []string{asrURL, mayaURL} {
 			if upstream == "" {
 				continue
 			}
-			if !healthy(upstream) {
+			request, err := http.NewRequestWithContext(ctx, http.MethodGet, upstream+"/health", nil)
+			if err != nil {
+				writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "unavailable"})
+				return
+			}
+			response, err := client.Do(request)
+			if err != nil {
+				writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "unavailable"})
+				return
+			}
+			_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
+			_ = response.Body.Close()
+			if response.StatusCode != http.StatusOK {
 				writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "unavailable"})
 				return
 			}
 		}
-		payload := map[string]string{"status": "ok"}
-		if kirinkiURL != "" {
-			if healthy(kirinkiURL) {
-				payload["kirinki"] = "ok"
-			} else {
-				payload["kirinki"] = "unavailable"
-			}
-		}
-		writeJSON(w, http.StatusOK, payload)
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 
 	mux.HandleFunc("/api/queue/", func(w http.ResponseWriter, r *http.Request) {
@@ -1598,7 +1567,6 @@ func newServer(asrURL, mayaURL, kirinkiURL, apiKey string) *http.Server {
 		}
 		targetURL := asrURL
 		maya := mayaMode{}
-		kirinki := false
 		switch model {
 		case "cohere":
 			if !validCohereLanguage(language) {
@@ -1614,19 +1582,6 @@ func newServer(asrURL, mayaURL, kirinkiURL, apiKey string) *http.Server {
 			}
 			targetURL = mayaURL
 			maya = resolveMayaMode(language)
-		case "kirinki":
-			if kirinkiURL == "" {
-				stats.reject("unavailable")
-				writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Kirinki is not available on this server; choose Cohere Nano."})
-				return
-			}
-			if !validKirinkiLanguage(language) {
-				stats.reject("invalid")
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Kirinki is English-only; choose English."})
-				return
-			}
-			targetURL = kirinkiURL
-			kirinki = true
 		default:
 			stats.reject("invalid")
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unsupported model"})
@@ -1684,8 +1639,6 @@ func newServer(asrURL, mayaURL, kirinkiURL, apiKey string) *http.Server {
 		if model == "maya" {
 			_ = writer.WriteField("language", maya.Language)
 			_ = writer.WriteField("context", maya.Style)
-		} else if kirinki {
-			_ = writer.WriteField("language", "en")
 		} else if language != "" && language != "auto" {
 			_ = writer.WriteField("language", language)
 		}
@@ -1751,8 +1704,6 @@ func newServer(asrURL, mayaURL, kirinkiURL, apiKey string) *http.Server {
 			message := "transcription service unavailable"
 			if model == "maya" {
 				message = "Maya is unavailable; choose Cohere Nano or try again."
-			} else if model == "kirinki" {
-				message = "Kirinki is unavailable; choose Cohere Nano or try again."
 			}
 			writeJSON(w, http.StatusBadGateway, map[string]string{"error": message})
 			return
@@ -1834,9 +1785,8 @@ func main() {
 	}
 	asrURL := strings.TrimRight(env("ASR_URL", "http://127.0.0.1:8080"), "/")
 	mayaURL := strings.TrimRight(env("MAYA_URL", ""), "/")
-	kirinkiURL := strings.TrimRight(env("KIRINKI_URL", ""), "/")
 
-	server := newServer(asrURL, mayaURL, kirinkiURL, apiKey)
+	server := newServer(asrURL, mayaURL, apiKey)
 	voice, err := voiceFromEnv()
 	if err != nil {
 		log.Fatal(err)
