@@ -28,7 +28,7 @@
   <link rel="stylesheet" href="/app.css">
   <script defer src="/app.js"></script>
 </head>
-<body data-tinyasr="off">
+<body data-speech="{}">
   <svg class="sprite" aria-hidden="true" focusable="false">
     <symbol id="i-mic" viewBox="0 0 24 24">
       <rect x="9" y="3" width="6" height="11" rx="3"/>
@@ -116,6 +116,10 @@
     </section>
 
     <section class="composer" id="composer" aria-label="Recorder">
+      <section id="live-preview" class="live-preview" aria-label="Live transcript preview" hidden>
+        <p id="live-preview-status" class="live-preview-status" role="status"></p>
+        <p id="live-preview-text" class="live-preview-text" dir="auto" tabindex="0" aria-label="Live transcript text" hidden></p>
+      </section>
       <div class="composer-main">
         <button class="mic-button" id="mic" type="button" aria-label="Start recording" aria-pressed="false">
           <svg class="icon" aria-hidden="true"><use id="mic-icon" href="#i-mic"/></svg>
@@ -189,6 +193,7 @@
           <div class="row row-top">
             <span class="row-label">Language</span>
             <div class="chips" id="lang-chips"></div>
+            <select class="language-picker" id="language-picker" aria-label="Language" aria-describedby="language-note" hidden></select>
             <p class="sheet-note" id="language-note"></p>
           </div>
           <div class="row">
@@ -234,7 +239,7 @@
       <section class="sheet-panel" id="panel-about" role="tabpanel" aria-labelledby="tab-about" hidden>
         <section class="sheet-section">
           <p>Audio is uploaded to this server, transcribed, and deleted after processing. We never store it or use it to train any model. Transcripts stay in this browser; storage is not encrypted at rest.</p>
-          <p>Free and shared · up to 10 minutes and 64 MB per note · Cohere: English + 13 languages · Maya: Hindi and Hinglish · keep this screen open while recording.</p>
+          <p>Free and shared · up to 10 minutes and 64 MB per note. Models that support live preview send audio while you record. Keep this screen open until the transcript is saved.</p>
           <p>Uploads: WebM, M4A/MP4, MP3, WAV, OGG, FLAC.</p>
           <p><a class="inline-link" href="/stats">Service stats</a></p>
         </section>

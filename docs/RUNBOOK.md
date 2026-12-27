@@ -10,7 +10,7 @@ Compose container runs the UI and both model engines; no GPU dependency.
 - Direct API: `POST https://speak.example.com/v1/transcribe` (public, Bearer key required; `model=cohere` default or `model=maya`)
 - Stack: native Compose at `/opt/speak` · one `speak` container running the UI and both
   engines on container loopback (`127.0.0.1:8080` Cohere, `127.0.0.1:8081` Maya)
-- Image: `speak:1.7.9`,
+- Image: `speak:1.8.0`,
   built on `crispasr:0.8.57-cpu` with a static UI binary and a small shell supervisor
 - Runtime: CrispASR 0.8.57 CPU build, `cohere_v2` and `qwen3` backends
 - Models: `CohereLabs/cohere-transcribe-2.0-nano` (Q4_K, 271 MiB) and
@@ -209,7 +209,7 @@ No separate API hostname is routed; only the UI host is published.
 Build and deploy through native Compose:
 
 ```bash
-docker build --network host -t speak:1.7.9 .
+docker build --network host -t speak:1.8.0 .
 sudo cp compose.yaml /opt/speak/docker-compose.yaml
 docker compose -f /opt/speak/docker-compose.yaml config
 docker compose -f /opt/speak/docker-compose.yaml up -d
@@ -391,30 +391,43 @@ UI update:
 
 ## TinyASR browser option
 
-TinyASR is an opt-in choice in Speak’s browser preferences. It uses English
-(`en`) or Hindi (`hi`, Devanagari); use Maya for Roman Hindi or Hinglish. It
-uses its own VAD and runs after an upload or when recording stops. Cohere Nano
-is still the default, and the keyed endpoint still routes only to Cohere or Maya.
+TinyASR is an optional model in Speak’s browser preferences. The language
+picker lists only installed packs and includes explicit script and dialect
+variants where available. Use Maya for Roman Hindi or Hinglish. TinyASR uses
+its own VAD. Cohere Nano is still the default, and the keyed endpoint still
+routes only to Cohere or Maya.
 
 The standalone worker is built from
 [the pinned TinyASR revision](https://github.com/dkaraush/tinyasr/tree/39021c5372df3d311c9968583c60331e03ab097b).
-The browser option appears only when the worker is executable and all three
-model files are present. To enable it, extract the corresponding `.gz` files
-from the pinned revision's `models/` directory and verify the **uncompressed**
-hashes below. Install under `tinyasr/` inside the existing read-only model
-mount, then recreate Speak. Roll back by restoring the previous Compose
-image and configuration. No new ports or audio retention are needed.
-
-| File | SHA-256 |
-| --- | --- |
-| `en-es-it-pt.tzf` | `93d31b5893148bc52012611ad0075fd84d1b51eee5b32bac8fca39fa1c8afdf3` |
-| `hi-mr-ur.tzf` | `8b936c34c4aa1857425c016e5e304db87419129d3509835fd539ade5ddd4a133` |
-| `silero_vad.onnx` | `f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31` |
+The full catalog consists of 37 packs and gives 94 selectable language and
+script choices. Extract the `.gz` files matching
+[`tinyasr/models.sha256`](../tinyasr/models.sha256) from the pinned revision’s
+`models/` directory and verify the **uncompressed** files with `sha256sum -c`.
+Install them under `tinyasr/` inside the existing read-only model mount, then
+recreate Speak. If installing a subset, always include `silero_vad.onnx`.
+The map of packs to choices is in `backend/tinyasr-packs.json`.
 
 In the [upstream benchmark](https://dkaraush.github.io/tinyasr/benchmark.html),
 TinyASR scored 7.77% English and 10.37% Hindi WER on FLEURS, and 13.48%
 English and 10.83% Hindi WER on Common Voice 17. These are upstream
 results, not a local accuracy benchmark.
+
+### Live microphone preview
+
+TinyASR uses its native streaming session. Cohere and Maya use CrispASR’s
+local rolling decoder. The same-origin `/api/live` WebSocket accepts bounded
+16 kHz PCM while recording; it opens no separate engine listener. Speak permits
+one live preview at a time, with its own hourly limit and a 20-second idle
+timeout. While paused the browser sends keepalives, not microphone samples.
+The recorder remains usable if the preview is busy or disconnected, and
+normal queued transcription finishes and saves the note after Stop. The
+preview itself is never saved.
+
+To troubleshoot, test the picker, start a recording, and confirm preview
+text arrives before Stop. Test Pause, Stop, and fallback with the live
+request blocked. `SPEAK_LIVE_MAYA=false` disables the Maya preview without
+changing Maya uploads or saved recordings. Roll back by restoring the prior
+Compose image and configuration.
 
 ## Checksums
 

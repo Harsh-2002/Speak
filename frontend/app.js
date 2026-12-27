@@ -7,6 +7,8 @@
   const STORE = "entries";
   const MAX_UPLOAD = 64 * 1024 * 1024;
   const MAX_RECORD_MS = 10 * 60 * 1000;
+  const speech = JSON.parse(document.body.dataset.speech || "{}");
+  const liveModels = new Set(speech.liveModels || []);
   const COHERE_LANGUAGE_OPTIONS = [
     ["auto", "Auto"],
     ["en", "English"],
@@ -28,10 +30,24 @@
     ["hinglish", "Hinglish", "Hindi + English speech; Roman Hinglish out. Uses a Hindi recognition hint; English words stay in English."],
     ["hi", "Hindi", "Hindi speech; Roman Hindi out. Uses a Hindi recognition hint; English words are transliterated."],
   ];
-  const TINYASR_LANGUAGE_OPTIONS = [
-    ["en", "English", "English speech; English text."],
-    ["hi", "Hindi", "Hindi speech; Devanagari text. For Roman Hinglish, use Maya."],
-  ];
+  const languageNames = typeof Intl.DisplayNames === "function" ? new Intl.DisplayNames(["en"], { type: "language" }) : null;
+  const variantNames = {
+    "ar-EG": "Arabic (Egyptian)", "ar-Levantine": "Arabic (Levantine)", "ar-Gulf": "Arabic (Gulf)",
+    "ar-IQ": "Arabic (Iraqi)", "ar-MA": "Arabic (Moroccan)", "ar-DZ": "Arabic (Algerian)",
+    "ar-TN": "Arabic (Tunisian)", "ar-LY": "Arabic (Libyan)", "ar-SD": "Arabic (Sudanese)",
+    "ar-YE": "Arabic (Yemeni)", "ar-MR": "Arabic (Mauritanian)",
+    "hi-Deva": "Hindi (Devanagari only)", "mr-Deva": "Marathi (Devanagari only)",
+    "ja-Hira": "Japanese (Hiragana only)", "ja-Kana": "Japanese (Katakana only)",
+    "ku-Kurmanji": "Kurdish (Kurmanji)", "ku-Sorani": "Kurdish (Sorani)",
+    "no-Bokmål": "Norwegian (Bokmål)", "no-Nynorsk": "Norwegian (Nynorsk)",
+    sr: "Serbian (Cyrillic)", sr_latn: "Serbian (Latin)",
+    "uz-Latin-Russian": "Uzbek (Latin with Russian)", "zh-Hans": "Chinese (Simplified)",
+    "zh-Hant": "Chinese (Traditional)", yue: "Cantonese",
+  };
+  const TINYASR_LANGUAGE_OPTIONS = (speech.tinyASRLanguages || []).map(code => {
+    const name = variantNames[code] || languageNames?.of(code) || code;
+    return [code, name];
+  }).sort((a, b) => a[1].localeCompare(b[1], "en"));
   const LANGUAGE_OPTIONS_BY_MODEL = {
     cohere: COHERE_LANGUAGE_OPTIONS,
     maya: MAYA_LANGUAGE_OPTIONS,
@@ -46,9 +62,9 @@
     ["cohere", "Cohere Nano", "English and 13 other languages"],
     ["maya", "Maya", "Hindi and Hinglish"],
   ];
-  if (document.body.dataset.tinyasr === "on") {
-    MODEL_OPTIONS.push(["tinyasr", "TinyASR", "English and Hindi"]);
-    $("model-note").textContent += " TinyASR is an experimental option for English and Hindi.";
+  if (TINYASR_LANGUAGE_OPTIONS.length) {
+    MODEL_OPTIONS.push(["tinyasr", "TinyASR", `${TINYASR_LANGUAGE_OPTIONS.length} languages and variants`]);
+    $("model-note").textContent += " TinyASR offers more languages and script variants.";
   }
   const EMPTY_VARIANTS = [
     ["Speak.", "It becomes text."],
@@ -141,6 +157,8 @@
   let timerId = 0;
   let maxTimer = 0;
   let audioCtx = null;
+  let livePreview = null;
+  let captureSettings = null;
   let analyser = null;
   let waveRaf = 0;
   let wakeLock = null;
@@ -817,7 +835,7 @@
   }
 
   function defaultLanguage(model) {
-    if (model === "tinyasr") return "en";
+    if (model === "tinyasr") return validLanguage(model, "en") ? "en" : (TINYASR_LANGUAGE_OPTIONS[0]?.[0] || "en");
     return model === "maya" ? "hi" : "auto";
   }
 
@@ -828,6 +846,11 @@
   function languageNote(model, value) {
     const option = languageOptions(model).find(([optionValue]) => optionValue === value);
     if (option?.[2]) return option[2];
+    if (model === "tinyasr") {
+      return value === "hi"
+        ? "Hindi text is in Devanagari. For Roman Hinglish, use Maya."
+        : "Choose the spoken language and preferred script. TinyASR doesn’t detect the language automatically.";
+    }
     if (value === "auto") return "Auto detects the spoken language. Cohere supports 14 languages; no Hindi.";
     return `${option ? option[1] : value} is sent as Cohere's language hint. Auto is the default.`;
   }
@@ -841,7 +864,16 @@
   }
 
   function renderLanguage() {
-    buildChips(els.langChips, languageOptions(settings.model), settings.language, setLanguage);
+    const picker = $("language-picker");
+    const usePicker = settings.model === "tinyasr";
+    picker.hidden = !usePicker;
+    els.langChips.hidden = usePicker;
+    if (usePicker) {
+      picker.replaceChildren(...languageOptions(settings.model).map(([value, name]) => new Option(name, value)));
+      picker.value = settings.language;
+    } else {
+      buildChips(els.langChips, languageOptions(settings.model), settings.language, setLanguage);
+    }
     if (els.languageNote) els.languageNote.textContent = languageNote(settings.model, settings.language);
   }
 
@@ -986,7 +1018,107 @@
     }
   }
 
+  function stopLivePreview() {
+    if (livePreview) {
+      const preview = livePreview;
+      livePreview = null;
+      window.clearTimeout(preview.timeout);
+      window.clearInterval(preview.heartbeat);
+      preview.source?.disconnect();
+      preview.node?.disconnect();
+      if (preview.node) preview.node.port.onmessage = null;
+      preview.socket.close();
+    }
+    $("live-preview").hidden = true;
+    $("live-preview-text").hidden = true;
+    $("live-preview-text").textContent = "";
+    $("live-preview-status").textContent = "";
+  }
+  function updateLivePause(paused) {
+    if (!livePreview?.node || livePreview.socket.readyState !== WebSocket.OPEN) return;
+    livePreview.node.port.postMessage(paused ? "paused" : "active");
+    if (paused) livePreview.socket.send("paused");
+    $("live-preview-status").textContent = paused ? "Live preview paused." : "Live preview · final transcript saved after recording.";
+  }
+  async function startLivePreview(input, modelSettings, context) {
+    if (!liveModels.has(modelSettings.model)) return;
+    const panel = $("live-preview");
+    const status = $("live-preview-status");
+    const text = $("live-preview-text");
+    panel.hidden = false;
+    const unavailable = () => {
+      stopLivePreview();
+      panel.hidden = false;
+      status.textContent = "Live preview is unavailable. Your recording continues.";
+    };
+    if (!context?.audioWorklet || context.sampleRate !== 16000 || !window.WebSocket) {
+      unavailable();
+      return;
+    }
+    status.textContent = "Connecting live preview…";
+    const url = new URL("/api/live", location.href);
+    url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
+    url.searchParams.set("model", modelSettings.model);
+    url.searchParams.set("language", modelSettings.language);
+    let socket;
+    try {
+      socket = new WebSocket(url);
+    } catch (error) {
+      unavailable();
+      return;
+    }
+    const preview = { socket };
+    livePreview = preview;
+    preview.timeout = window.setTimeout(() => {
+      if (livePreview === preview) unavailable();
+    }, 5000);
+    try {
+      await Promise.all([
+        context.audioWorklet.addModule("/api/live-audio.js"),
+        new Promise((resolve, reject) => {
+          socket.addEventListener("open", resolve, { once: true });
+          socket.addEventListener("close", reject, { once: true });
+        }),
+      ]);
+      if (livePreview !== preview) return;
+      window.clearTimeout(preview.timeout);
+      preview.source = context.createMediaStreamSource(input);
+      preview.node = new AudioWorkletNode(context, "speak-live-audio", { channelCount: 1, channelCountMode: "explicit" });
+      preview.source.connect(preview.node);
+      preview.node.connect(context.destination);
+      preview.node.port.onmessage = ({ data }) => {
+        if (livePreview !== preview || state !== "recording" || socket.readyState !== WebSocket.OPEN) return;
+        if (socket.bufferedAmount > 64000) {
+          unavailable();
+          return;
+        }
+        socket.send(data);
+      };
+      socket.addEventListener("close", () => {
+        if (livePreview === preview) unavailable();
+      });
+      socket.addEventListener("message", ({ data }) => {
+        if (livePreview !== preview) return;
+        try {
+          const update = JSON.parse(data);
+          if (typeof update.text !== "string") return;
+          text.textContent = update.text;
+          text.hidden = !update.text;
+          text.scrollTop = text.scrollHeight;
+        } catch (error) {
+          unavailable();
+        }
+      });
+      preview.heartbeat = window.setInterval(() => {
+        if (state === "paused" && socket.readyState === WebSocket.OPEN) socket.send("paused");
+      }, 8000);
+      updateLivePause(state === "paused");
+    } catch (error) {
+      if (livePreview === preview) unavailable();
+    }
+  }
   function cleanupCapture() {
+    stopLivePreview();
     stopTimer();
     if (maxTimer) window.clearTimeout(maxTimer);
     maxTimer = 0;
@@ -1025,8 +1157,10 @@
       showError("This browser doesn’t support microphone recording.", false);
       return;
     }
+    const selected = { ...settings };
     try {
-      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const Audio = window.AudioContext || window.webkitAudioContext;
+      audioCtx = new Audio(liveModels.has(selected.model) ? { sampleRate: 16000 } : undefined);
       await audioCtx.resume();
     } catch (error) {
       audioCtx = null;
@@ -1079,12 +1213,14 @@
       });
     }
     recorder.start(1000);
+    captureSettings = selected;
     startedAt = Date.now();
     pausedAt = 0;
     pausedTotal = 0;
     setState("recording");
     startTimer();
     startWave(stream);
+    startLivePreview(stream, selected, audioCtx);
     requestWakeLock();
     maxTimer = window.setTimeout(stopAtLimit, MAX_RECORD_MS + 20);
   }
@@ -1135,6 +1271,8 @@
     const durationMs = elapsedMs();
     const type = (recorder && recorder.mimeType) || "audio/webm";
     const blob = new Blob(chunks, { type });
+    const selected = captureSettings;
+    captureSettings = null;
     chunks = [];
     cleanupCapture();
     recorder = null;
@@ -1150,7 +1288,7 @@
     }
     const extension = type.includes("mp4") ? "m4a" : type.includes("ogg") ? "ogg" : "webm";
     const note = interrupted ? "Recording interrupted — transcribing what was captured." : null;
-    transcribe(blob, durationMs, `recording.${extension}`, note);
+    transcribe(blob, durationMs, `recording.${extension}`, note, selected);
     interrupted = false;
     if (limitHit) {
       limitHit = false;
@@ -1163,24 +1301,27 @@
       recorder.pause();
       pausedAt = Date.now();
       setState("paused");
+      updateLivePause(true);
       startTimer();
     } else if (state === "paused" && recorder && recorder.state === "paused") {
       recorder.resume();
       pausedTotal += Date.now() - pausedAt;
       pausedAt = 0;
       setState("recording");
+      updateLivePause(false);
     }
   }
 
-  function transcribe(blob, durationMs, name, note) {
+  function transcribe(blob, durationMs, name, note, recordedSettings) {
     hideError();
     lastAttempt = { blob, durationMs, name, note };
+    const selected = recordedSettings || settings;
     const jobId = newId();
     const form = new FormData();
     form.append("file", blob, name);
-    form.append("model", settings.model);
-    form.append("vad", settings.model === "tinyasr" || settings.vad ? "true" : "false");
-    if (settings.language !== "auto") form.append("language", settings.language);
+    form.append("model", selected.model);
+    form.append("vad", selected.model === "tinyasr" || selected.vad ? "true" : "false");
+    if (selected.language !== "auto") form.append("language", selected.language);
 
     setState("uploading");
     startUploadProgress();
@@ -1526,6 +1667,7 @@
     });
 
     els.vad.addEventListener("click", () => setVad(!settings.vad));
+    $("language-picker").addEventListener("change", event => setLanguage(event.target.value));
 
     els.sheet.addEventListener("click", (event) => {
       if (event.target === els.sheet) closeSheet();

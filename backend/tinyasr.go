@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,36 +10,65 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 )
+
+//go:embed tinyasr-packs.json
+var tinyASRPacks []byte
 
 type tinyASR struct {
 	binary string
 	vad    string
 	models map[string]string
+	codes  []string
 }
 
 func loadTinyASR(binary, dir string) *tinyASR {
 	engine := &tinyASR{
 		binary: binary,
 		vad:    filepath.Join(dir, "silero_vad.onnx"),
-		models: map[string]string{
-			"en": filepath.Join(dir, "en-es-it-pt.tzf"),
-			"hi": filepath.Join(dir, "hi-mr-ur.tzf"),
-		},
+		models: make(map[string]string),
 	}
 	info, err := os.Stat(engine.binary)
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0111 == 0 {
 		return nil
 	}
-	for _, path := range []string{engine.vad, engine.models["en"], engine.models["hi"]} {
-		info, err := os.Stat(path)
-		if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
-			return nil
+	if !tinyASRFilePresent(engine.vad) {
+		return nil
+	}
+	var packs map[string][]string
+	if err := json.Unmarshal(tinyASRPacks, &packs); err != nil {
+		panic("invalid embedded TinyASR language catalog: " + err.Error())
+	}
+	for name, codes := range packs {
+		file := filepath.Join(dir, name)
+		if !tinyASRFilePresent(file) {
+			continue
+		}
+		for _, code := range codes {
+			engine.models[strings.ToLower(code)] = file
+			engine.codes = append(engine.codes, code)
 		}
 	}
+	if len(engine.codes) == 0 {
+		return nil
+	}
+	sort.Strings(engine.codes)
 	return engine
+}
+
+func tinyASRFilePresent(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().IsRegular() && info.Size() != 0
+}
+
+func (t *tinyASR) defaultLanguage() string {
+	if t.models["en"] != "" {
+		return "en"
+	}
+	return strings.ToLower(t.codes[0])
 }
 
 // The existing browser worker slot bounds concurrency. Bound PCM output

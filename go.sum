@@ -1,2 +1,4 @@
 github.com/budhash/gomanize v1.2.1 h1:Qosnao/AQF/fNk8CV/u9L/ge25Vxx1uhVcq+Wp9YdRw=
 github.com/budhash/gomanize v1.2.1/go.mod h1:v8SdBtkJxg+WAHLSLkG8A5H8DOKHfu2J/HnAVGV8bEc=
+github.com/coder/websocket v1.8.17 h1:nA5x7JVYEZI8GU0EG97skw9fhLA7pmsODOSM8En1JdU=
+github.com/coder/websocket v1.8.17/go.mod h1:slZlZ2RCpBuY7SoXP2ua+STdhFHqyi8S9HbNrP06H18=

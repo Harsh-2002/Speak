@@ -453,6 +453,30 @@ input:focus-visible,
   position: relative;
   padding: 8px 0 max(14px, env(safe-area-inset-bottom));
 }
+.live-preview {
+  margin-block-end: 10px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.live-preview-status {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.live-preview-text {
+  max-height: 5em;
+  margin: 4px 0 0;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  scrollbar-width: none;
+  font-size: 16px;
+  line-height: 1.5;
+}
+.live-preview-text::-webkit-scrollbar {
+  display: none;
+}
 
 .composer-main {
   position: relative;
@@ -910,6 +934,17 @@ body[data-state="paused"] #pause {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+.language-picker {
+  min-height: 44px;
+  max-width: 100%;
+  padding: 6px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
 }
 
 .chip {

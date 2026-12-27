@@ -1,6 +1,7 @@
 package main
 
 import (
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -23,7 +24,7 @@ func TestTinyASRSelectorRequiresRuntimeAndModels(t *testing.T) {
 		}
 		return response.Body.String()
 	}
-	if !strings.Contains(page(), `data-tinyasr="off"`) {
+	if !strings.Contains(page(), `data-speech="{}"`) {
 		t.Fatal("TinyASR is visible without its runtime")
 	}
 	for _, name := range []string{"transcribe", "silero_vad.onnx", "en-es-it-pt.tzf", "hi-mr-ur.tzf"} {
@@ -31,8 +32,15 @@ func TestTinyASRSelectorRequiresRuntimeAndModels(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if !strings.Contains(page(), `data-tinyasr="on"`) {
+	if !strings.Contains(html.UnescapeString(page()), `"tinyASRLanguages"`) {
 		t.Fatal("TinyASR is hidden despite having its runtime and models")
+	}
+	if err := os.Remove(filepath.Join(dir, "hi-mr-ur.tzf")); err != nil {
+		t.Fatal(err)
+	}
+	engine := loadTinyASR(binary, dir)
+	if strings.Join(engine.codes, ",") != "en,es,it,pt" {
+		t.Fatalf("missing pack changed unrelated languages: %v", engine.codes)
 	}
 }
 

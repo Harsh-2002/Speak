@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"io/fs"
 	"log"
@@ -262,6 +263,8 @@ type statusWriter struct {
 	http.ResponseWriter
 	status int
 }
+
+func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 func (w *statusWriter) WriteHeader(status int) {
 	w.status = status
@@ -1198,7 +1201,7 @@ func cleanupFiles(files ...*os.File) {
 	}
 }
 
-func staticHandler(w http.ResponseWriter, r *http.Request, tinyASRAvailable bool) {
+func staticHandler(w http.ResponseWriter, r *http.Request, speechConfig string) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
@@ -1225,8 +1228,8 @@ func staticHandler(w http.ResponseWriter, r *http.Request, tinyASRAvailable bool
 		http.NotFound(w, r)
 		return
 	}
-	if name == "/index.html" && tinyASRAvailable {
-		body = []byte(strings.Replace(string(body), `data-tinyasr="off"`, `data-tinyasr="on"`, 1))
+	if name == "/index.html" {
+		body = []byte(strings.Replace(string(body), `data-speech="{}"`, `data-speech="`+speechConfig+`"`, 1))
 	}
 
 	w.Header().Set("Content-Type", contentType)
@@ -1265,11 +1268,57 @@ func newServer(asrURL, mayaURL, apiKey string) *http.Server {
 	stats := newTelemetry()
 	resources := &resourceMonitor{asrURL: asrURL}
 	mayaRomanizer := newMayaRomanizer()
+	const crispBinary = "/opt/crispasr/crispasr"
+	speech := struct {
+		TinyASRLanguages []string `json:"tinyASRLanguages,omitempty"`
+		LiveModels       []string `json:"liveModels,omitempty"`
+	}{}
+	if tiny != nil {
+		speech.TinyASRLanguages = tiny.codes
+		speech.LiveModels = append(speech.LiveModels, "tinyasr")
+	}
+	crispLive := tinyASRFilePresent(crispBinary)
+	if crispLive && asrURL != "" {
+		speech.LiveModels = append(speech.LiveModels, "cohere")
+	}
+	mayaLive := crispLive && mayaURL != "" && env("SPEAK_LIVE_MAYA", "true") == "true"
+	if mayaLive {
+		speech.LiveModels = append(speech.LiveModels, "maya")
+	}
+	speechJSON, _ := json.Marshal(speech)
+	speechConfig := html.EscapeString(string(speechJSON))
 	go resources.run()
 
 	mux := http.NewServeMux()
 	keyed := keyedTranscriptionHandler(asrURL, mayaURL, client, mayaRomanizer)
 	mux.HandleFunc("/v1/transcribe", keyed)
+	mux.HandleFunc("/api/live", liveHandler(func(r *http.Request) (liveSource, bool) {
+		model := r.URL.Query().Get("model")
+		language := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("language")))
+		switch model {
+		case "tinyasr":
+			if tiny != nil && tiny.models[language] != "" {
+				return liveSource{
+					command: tiny.binary,
+					args:    []string{tiny.models[language], tiny.vad, language, "--live"},
+					events:  tinyASRLiveEvents(),
+				}, true
+			}
+		case "cohere":
+			if crispLive && asrURL != "" && validCohereLanguage(language) {
+				return crispLiveSource(crispBinary, model, language, nil), true
+			}
+		case "maya":
+			if mayaLive && (language == "hi" || language == "hinglish") {
+				return crispLiveSource(crispBinary, model, language, mayaRomanizer), true
+			}
+		}
+		return liveSource{}, false
+	}))
+	mux.HandleFunc("/api/live-audio.js", func(w http.ResponseWriter, r *http.Request) {
+		r.URL.Path = "/live-audio.js"
+		staticHandler(w, r, speechConfig)
+	})
 	statsHandler := func(internal bool) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			if r.Method != http.MethodGet {
@@ -1594,11 +1643,11 @@ func newServer(asrURL, mayaURL, apiKey string) *http.Server {
 				return
 			}
 			if language == "" {
-				language = "en"
+				language = tiny.defaultLanguage()
 			}
 			if tiny.models[language] == "" || !vad {
 				stats.reject("invalid")
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "TinyASR supports English or Hindi with silence detection on."})
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Choose a supported TinyASR language and leave silence detection on."})
 				return
 			}
 		default:
@@ -1776,11 +1825,11 @@ func newServer(asrURL, mayaURL, apiKey string) *http.Server {
 			return
 		}
 		r.URL.Path = "/stats.html"
-		staticHandler(w, r, false)
+		staticHandler(w, r, speechConfig)
 	})
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		staticHandler(w, r, tiny != nil)
+		staticHandler(w, r, speechConfig)
 	})
 
 	return &http.Server{

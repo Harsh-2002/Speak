@@ -52,9 +52,12 @@ or secrets to Git, build layers, tests, logs or chat.
   authenticated; engine listeners stay loopback-only and management paths stay closed.
 - Preserve model-specific language persistence and migration, Roman Hinglish output,
   browser-only history, copy/history behavior and the self-hosted fonts.
-- TinyASR is selectable only when its executable and pinned read-only weights
-  are present. It supports `en` and `hi` with voice-activity detection enabled.
-  Keep it out of the keyed route and do not change the Cohere default.
+- TinyASR lists only languages from installed pinned packs. It uses
+  voice-activity detection. Keep it out of the keyed route and do not change
+  the Cohere default.
+- `/api/live` provides temporary browser mic previews for supported models.
+  Keep it same-origin, bounded, and independent of the final queue. Only save
+  the final transcript. Failed previews must never stop or discard a recording.
 - Never expose `/v1/models`, `/inference`, `/load`, `/backends`, engine ports or secrets
   through the public UI or reverse proxy.
 
