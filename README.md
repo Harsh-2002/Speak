@@ -140,7 +140,7 @@ node --check frontend/app.js
 bash -n single/run.sh
 
 # Application image (CrispASR base image must exist locally)
-docker build --network host -t speak:1.7.8 .
+docker build --network host -t speak:1.7.9 .
 ```
 
 ## Deployment
@@ -158,4 +158,10 @@ Copy `.env.example` to a protected `.env` or pass an env file; never commit it. 
 behind your own reverse proxy at `speak.example.com` (dummy URL; replace it with your
 domain). Host-specific deployment details are intentionally kept outside this repository.
 
-Image version: `speak:1.7.8` (see `Dockerfile`/`compose.yaml`).
+Image version: `speak:1.7.9` (see `Dockerfile`/`compose.yaml`).
+
+The browser can also offer **TinyASR** for English and Hindi when its
+verified model files are installed. Cohere Nano remains the default. Hindi
+output from TinyASR is in Devanagari; use Maya for Roman Hindi or Hinglish.
+TinyASR uses voice-activity detection for recordings and uploaded files.
+The keyed API continues to support Cohere and Maya.

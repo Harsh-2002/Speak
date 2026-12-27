@@ -28,7 +28,7 @@
   <link rel="stylesheet" href="/app.css">
   <script defer src="/app.js"></script>
 </head>
-<body>
+<body data-tinyasr="off">
   <svg class="sprite" aria-hidden="true" focusable="false">
     <symbol id="i-mic" viewBox="0 0 24 24">
       <rect x="9" y="3" width="6" height="11" rx="3"/>
@@ -192,7 +192,7 @@
             <p class="sheet-note" id="language-note"></p>
           </div>
           <div class="row">
-            <span class="row-label">Remove silence<small>Trims pauses before transcription.</small></span>
+            <span class="row-label">Remove silence<small id="vad-note">Trims pauses before transcription.</small></span>
             <button class="switch" id="vad" type="button" role="switch" aria-checked="true" aria-label="Remove silence">
               <span></span>
             </button>

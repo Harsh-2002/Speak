@@ -1198,7 +1198,7 @@ func cleanupFiles(files ...*os.File) {
 	}
 }
 
-func staticHandler(w http.ResponseWriter, r *http.Request) {
+func staticHandler(w http.ResponseWriter, r *http.Request, tinyASRAvailable bool) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
@@ -1225,6 +1225,9 @@ func staticHandler(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	if name == "/index.html" && tinyASRAvailable {
+		body = []byte(strings.Replace(string(body), `data-tinyasr="off"`, `data-tinyasr="on"`, 1))
+	}
 
 	w.Header().Set("Content-Type", contentType)
 	switch extension {
@@ -1240,6 +1243,8 @@ func staticHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func newServer(asrURL, mayaURL, apiKey string) *http.Server {
+	tiny := loadTinyASR(env("SPEAK_TINYASR_BINARY", "/opt/speak/tinyasr-transcribe"),
+		env("SPEAK_TINYASR_MODELS", "/models/tinyasr"))
 	client := &http.Client{
 		Timeout: 15 * time.Minute,
 		Transport: &http.Transport{
@@ -1582,6 +1587,20 @@ func newServer(asrURL, mayaURL, apiKey string) *http.Server {
 			}
 			targetURL = mayaURL
 			maya = resolveMayaMode(language)
+		case "tinyasr":
+			if tiny == nil {
+				stats.reject("unavailable")
+				writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "TinyASR is not available; choose another model."})
+				return
+			}
+			if language == "" {
+				language = "en"
+			}
+			if tiny.models[language] == "" || !vad {
+				stats.reject("invalid")
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "TinyASR supports English or Hindi with silence detection on."})
+				return
+			}
 		default:
 			stats.reject("invalid")
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unsupported model"})
@@ -1687,6 +1706,19 @@ func newServer(asrURL, mayaURL, apiKey string) *http.Server {
 				time.Since(processStart).Seconds()*1000,
 				time.Since(requestStarted).Seconds()*1000)
 		}()
+		if model == "tinyasr" {
+			text, err := tiny.transcribe(r.Context(), language, incoming.Name(), maxSeconds+5)
+			if err != nil {
+				stats.upstreamFailure()
+				log.Printf("TinyASR transcription failed: %T", err)
+				writeJSON(w, http.StatusBadGateway, map[string]string{"error": "TinyASR could not transcribe this audio. Try again or choose another model."})
+				return
+			}
+			ok = true
+			w.Header().Set("Cache-Control", "no-store")
+			writeJSON(w, http.StatusOK, map[string]string{"text": text})
+			return
+		}
 
 		request, err := http.NewRequestWithContext(r.Context(), http.MethodPost, targetURL+"/v1/audio/transcriptions", forward)
 		if err != nil {
@@ -1744,10 +1776,12 @@ func newServer(asrURL, mayaURL, apiKey string) *http.Server {
 			return
 		}
 		r.URL.Path = "/stats.html"
-		staticHandler(w, r)
+		staticHandler(w, r, false)
 	})
 
-	mux.HandleFunc("/", staticHandler)
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		staticHandler(w, r, tiny != nil)
+	})
 
 	return &http.Server{
 		Addr:              ":" + port(),

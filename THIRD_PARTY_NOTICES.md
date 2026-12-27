@@ -19,3 +19,10 @@ weights are not stored in this repository.
   CrispASR distribution for its license.
 
 No model weights, credentials, audio or transcripts are distributed in this repository.
+TinyASR is built as a separate executable from
+[dkaraush/tinyasr](https://github.com/dkaraush/tinyasr/tree/39021c5372df3d311c9968583c60331e03ab097b)
+under GPL-3.0-or-later. Its license is installed at
+`/opt/speak/licenses/tinyasr-LICENSE`. The executable's build instructions
+and launcher source are in `Dockerfile` and `tinyasr/transcribe.c`.
+Optional TinyASR weights are supplied separately from the same pinned
+upstream revision. Silero VAD is [MIT-licensed](https://github.com/snakers4/silero-vad).

@@ -4,7 +4,8 @@
 
 Speak is the standalone repository for the Speak application: Go UI/API, model supervisor,
 Docker build files, Compose template, static assets and operational documentation. The
-service runs Cohere Nano and Maya Q4_K on CPU in one container. Keep changes scoped and
+service runs Cohere Nano and Maya Q4_K on CPU in one container, with optional
+browser-only TinyASR in a short-lived subprocess. Keep changes scoped and
 preserve the public contract and privacy properties.
 
 ## Layout
@@ -51,6 +52,9 @@ or secrets to Git, build layers, tests, logs or chat.
   authenticated; engine listeners stay loopback-only and management paths stay closed.
 - Preserve model-specific language persistence and migration, Roman Hinglish output,
   browser-only history, copy/history behavior and the self-hosted fonts.
+- TinyASR is selectable only when its executable and pinned read-only weights
+  are present. It supports `en` and `hi` with voice-activity detection enabled.
+  Keep it out of the keyed route and do not change the Cohere default.
 - Never expose `/v1/models`, `/inference`, `/load`, `/backends`, engine ports or secrets
   through the public UI or reverse proxy.
 

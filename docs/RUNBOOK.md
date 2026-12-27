@@ -10,7 +10,7 @@ Compose container runs the UI and both model engines; no GPU dependency.
 - Direct API: `POST https://speak.example.com/v1/transcribe` (public, Bearer key required; `model=cohere` default or `model=maya`)
 - Stack: native Compose at `/opt/speak` · one `speak` container running the UI and both
   engines on container loopback (`127.0.0.1:8080` Cohere, `127.0.0.1:8081` Maya)
-- Image: `speak:1.7.8` (`sha256:b25269c3aed19afcebddbdf2c8b42ccd884c914c50ff8e532ffd65222fbb6b0b`),
+- Image: `speak:1.7.9`,
   built on `crispasr:0.8.57-cpu` with a static UI binary and a small shell supervisor
 - Runtime: CrispASR 0.8.57 CPU build, `cohere_v2` and `qwen3` backends
 - Models: `CohereLabs/cohere-transcribe-2.0-nano` (Q4_K, 271 MiB) and
@@ -209,7 +209,7 @@ No separate API hostname is routed; only the UI host is published.
 Build and deploy through native Compose:
 
 ```bash
-docker build --network host -t speak:1.7.8 .
+docker build --network host -t speak:1.7.9 .
 sudo cp compose.yaml /opt/speak/docker-compose.yaml
 docker compose -f /opt/speak/docker-compose.yaml config
 docker compose -f /opt/speak/docker-compose.yaml up -d
@@ -388,6 +388,33 @@ UI update:
 3. Verify `/`, Cohere and Maya model/language choices, upload/recording, Roman Hinglish
    rendering, copy/delete/clear, queue feedback, the `Latest` pill, and history
    persistence.
+
+## TinyASR browser option
+
+TinyASR is an opt-in choice in Speak’s browser preferences. It uses English
+(`en`) or Hindi (`hi`, Devanagari); use Maya for Roman Hindi or Hinglish. It
+uses its own VAD and runs after an upload or when recording stops. Cohere Nano
+is still the default, and the keyed endpoint still routes only to Cohere or Maya.
+
+The standalone worker is built from
+[the pinned TinyASR revision](https://github.com/dkaraush/tinyasr/tree/39021c5372df3d311c9968583c60331e03ab097b).
+The browser option appears only when the worker is executable and all three
+model files are present. To enable it, extract the corresponding `.gz` files
+from the pinned revision's `models/` directory and verify the **uncompressed**
+hashes below. Install under `tinyasr/` inside the existing read-only model
+mount, then recreate Speak. Roll back by restoring the previous Compose
+image and configuration. No new ports or audio retention are needed.
+
+| File | SHA-256 |
+| --- | --- |
+| `en-es-it-pt.tzf` | `93d31b5893148bc52012611ad0075fd84d1b51eee5b32bac8fca39fa1c8afdf3` |
+| `hi-mr-ur.tzf` | `8b936c34c4aa1857425c016e5e304db87419129d3509835fd539ade5ddd4a133` |
+| `silero_vad.onnx` | `f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31` |
+
+In the [upstream benchmark](https://dkaraush.github.io/tinyasr/benchmark.html),
+TinyASR scored 7.77% English and 10.37% Hindi WER on FLEURS, and 13.48%
+English and 10.83% Hindi WER on Common Voice 17. These are upstream
+results, not a local accuracy benchmark.
 
 ## Checksums
 

@@ -28,9 +28,14 @@
     ["hinglish", "Hinglish", "Hindi + English speech; Roman Hinglish out. Uses a Hindi recognition hint; English words stay in English."],
     ["hi", "Hindi", "Hindi speech; Roman Hindi out. Uses a Hindi recognition hint; English words are transliterated."],
   ];
+  const TINYASR_LANGUAGE_OPTIONS = [
+    ["en", "English", "English speech; English text."],
+    ["hi", "Hindi", "Hindi speech; Devanagari text. For Roman Hinglish, use Maya."],
+  ];
   const LANGUAGE_OPTIONS_BY_MODEL = {
     cohere: COHERE_LANGUAGE_OPTIONS,
     maya: MAYA_LANGUAGE_OPTIONS,
+    tinyasr: TINYASR_LANGUAGE_OPTIONS,
   };
   const THEME_OPTIONS = [
     ["system", "Automatic"],
@@ -41,6 +46,10 @@
     ["cohere", "Cohere Nano", "English and 13 other languages"],
     ["maya", "Maya", "Hindi and Hinglish"],
   ];
+  if (document.body.dataset.tinyasr === "on") {
+    MODEL_OPTIONS.push(["tinyasr", "TinyASR", "English and Hindi"]);
+    $("model-note").textContent += " TinyASR is an experimental option for English and Hindi.";
+  }
   const EMPTY_VARIANTS = [
     ["Speak.", "It becomes text."],
     ["Talk.", "It becomes notes."],
@@ -808,6 +817,7 @@
   }
 
   function defaultLanguage(model) {
+    if (model === "tinyasr") return "en";
     return model === "maya" ? "hi" : "auto";
   }
 
@@ -817,7 +827,7 @@
 
   function languageNote(model, value) {
     const option = languageOptions(model).find(([optionValue]) => optionValue === value);
-    if (model === "maya") return option ? option[2] : MAYA_LANGUAGE_OPTIONS[1][2];
+    if (option?.[2]) return option[2];
     if (value === "auto") return "Auto detects the spoken language. Cohere supports 14 languages; no Hindi.";
     return `${option ? option[1] : value} is sent as Cohere's language hint. Auto is the default.`;
   }
@@ -850,6 +860,7 @@
       chip.setAttribute("aria-pressed", String(chip.dataset.value === value));
     }
     renderLanguage();
+    renderVad();
   }
 
   function setLanguage(value) {
@@ -870,7 +881,13 @@
     } catch (error) {
       /* Optional. */
     }
-    els.vad.setAttribute("aria-checked", String(settings.vad));
+    renderVad();
+  }
+  function renderVad() {
+    const fixed = settings.model === "tinyasr";
+    els.vad.disabled = fixed;
+    els.vad.setAttribute("aria-checked", String(fixed || settings.vad));
+    $("vad-note").textContent = fixed ? "Always on for TinyASR." : "Trims pauses before transcription.";
   }
 
   function loadSettings() {
@@ -892,7 +909,9 @@
         : validLanguage("maya", legacyLanguage)
           ? legacyLanguage
           : "hi";
-      languageByModel = { cohere, maya };
+      const storedTiny = localStorage.getItem("asr-language-tinyasr");
+      const tinyasr = validLanguage("tinyasr", storedTiny) ? storedTiny : defaultLanguage("tinyasr");
+      languageByModel = { cohere, maya, tinyasr };
       settings.language = languageByModel[settings.model];
       persistLanguage("cohere", cohere);
       persistLanguage("maya", maya);
@@ -1160,7 +1179,7 @@
     const form = new FormData();
     form.append("file", blob, name);
     form.append("model", settings.model);
-    form.append("vad", settings.vad ? "true" : "false");
+    form.append("vad", settings.model === "tinyasr" || settings.vad ? "true" : "false");
     if (settings.language !== "auto") form.append("language", settings.language);
 
     setState("uploading");
