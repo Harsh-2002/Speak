@@ -64,7 +64,6 @@
   ];
   if (TINYASR_LANGUAGE_OPTIONS.length) {
     MODEL_OPTIONS.push(["tinyasr", "TinyASR", `${TINYASR_LANGUAGE_OPTIONS.length} languages and variants`]);
-    $("model-note").textContent += " TinyASR offers more languages and script variants.";
   }
   const EMPTY_VARIANTS = [
     ["Speak.", "It becomes text."],
@@ -249,7 +248,7 @@
     const busy = next === "transcribing" || next === "uploading" || next === "finalizing";
     const active = next === "recording" || next === "paused";
 
-    els.mic.setAttribute("aria-disabled", busy ? "true" : "false");
+    els.mic.setAttribute("aria-disabled", String(busy || next === "permission"));
     els.mic.setAttribute("aria-pressed", active ? "true" : "false");
     els.mic.setAttribute("aria-label", active ? "Stop recording" : busy ? "Transcribing" : "Start recording");
     setUse(els.micIcon, active ? "#i-stop" : "#i-mic");
@@ -878,7 +877,7 @@
   }
 
   function setModel(value) {
-    if (!MODEL_OPTIONS.some(([option]) => option === value)) return;
+    if (settings.model === value || !MODEL_OPTIONS.some(([option]) => option === value)) return;
     settings.model = value;
     settings.language = validLanguage(value, languageByModel[value]) ? languageByModel[value] : defaultLanguage(value);
     languageByModel[value] = settings.language;
@@ -891,8 +890,14 @@
     for (const chip of els.modelChips.querySelectorAll(".chip")) {
       chip.setAttribute("aria-pressed", String(chip.dataset.value === value));
     }
+    renderModelNote();
     renderLanguage();
     renderVad();
+  }
+  function renderModelNote() {
+    const description = MODEL_OPTIONS.find(([value]) => value === settings.model)[2];
+    const timing = liveModels.has(settings.model) ? "Live preview while recording." : "Transcript after you stop.";
+    $("model-note").textContent = `${description}. ${timing}`;
   }
 
   function setLanguage(value) {
@@ -953,6 +958,7 @@
       /* Defaults. */
     }
     buildChips(els.modelChips, MODEL_OPTIONS, settings.model, setModel);
+    renderModelNote();
     renderLanguage();
     buildChips(els.themeChips, THEME_OPTIONS, settings.theme, applyTheme);
     setVad(settings.vad);
@@ -1038,7 +1044,7 @@
     if (!livePreview?.node || livePreview.socket.readyState !== WebSocket.OPEN) return;
     livePreview.node.port.postMessage(paused ? "paused" : "active");
     if (paused) livePreview.socket.send("paused");
-    $("live-preview-status").textContent = paused ? "Live preview paused." : "Live preview · final transcript saved after recording.";
+    $("live-preview-status").textContent = paused ? "Live preview paused" : "Live preview · only the final transcript is saved";
   }
   async function startLivePreview(input, modelSettings, context) {
     if (!liveModels.has(modelSettings.model)) return;
@@ -1102,9 +1108,11 @@
         try {
           const update = JSON.parse(data);
           if (typeof update.text !== "string") return;
+          if (text.textContent === update.text) return;
+          const follow = text.scrollHeight - text.clientHeight - text.scrollTop < 8;
           text.textContent = update.text;
           text.hidden = !update.text;
-          text.scrollTop = text.scrollHeight;
+          if (follow) text.scrollTop = text.scrollHeight;
         } catch (error) {
           unavailable();
         }
@@ -1151,13 +1159,14 @@
   }
 
   async function startRecording() {
-    if (state === "transcribing" || state === "uploading" || state === "finalizing") return;
+    if (state !== "idle") return;
     hideError();
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
       showError("This browser doesn’t support microphone recording.", false);
       return;
     }
     const selected = { ...settings };
+    setState("permission");
     try {
       const Audio = window.AudioContext || window.webkitAudioContext;
       audioCtx = new Audio(liveModels.has(selected.model) ? { sampleRate: 16000 } : undefined);
@@ -1165,7 +1174,6 @@
     } catch (error) {
       audioCtx = null;
     }
-    setState("permission");
     try {
       stream = await navigator.mediaDevices.getUserMedia({
         audio: {
@@ -1314,8 +1322,8 @@
 
   function transcribe(blob, durationMs, name, note, recordedSettings) {
     hideError();
-    lastAttempt = { blob, durationMs, name, note };
-    const selected = recordedSettings || settings;
+    const selected = recordedSettings || { ...settings };
+    lastAttempt = { blob, durationMs, name, note, selected };
     const jobId = newId();
     const form = new FormData();
     form.append("file", blob, name);
@@ -1621,7 +1629,7 @@
       if (els.errorAction.textContent === "Retry" && lastAttempt) {
         const attempt = lastAttempt;
         hideError();
-        transcribe(attempt.blob, attempt.durationMs, attempt.name, attempt.note);
+        transcribe(attempt.blob, attempt.durationMs, attempt.name, attempt.note, attempt.selected);
       } else {
         hideError();
         setState("idle");

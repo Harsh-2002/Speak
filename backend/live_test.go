@@ -3,8 +3,37 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 )
+
+func TestLivePreviewModelOptIn(t *testing.T) {
+	const cohere = "http://cohere"
+	const maya = "http://maya"
+	for _, tt := range []struct {
+		name                        string
+		cohereFlag, mayaFlag        string
+		tinyAvailable, crispPresent bool
+		asrURL, mayaURL             string
+		want                        []string
+	}{
+		{"default with all engines", "", "", true, true, cohere, maya, []string{"tinyasr"}},
+		{"without TinyASR", "", "", false, true, cohere, maya, nil},
+		{"Cohere opt-in", "true", "false", true, true, cohere, maya, []string{"tinyasr", "cohere"}},
+		{"Maya opt-in", "false", "true", true, true, cohere, maya, []string{"tinyasr", "maya"}},
+		{"no Maya endpoint", "true", "true", false, true, cohere, "", []string{"cohere"}},
+		{"no rolling decoder", "true", "true", true, false, cohere, maya, []string{"tinyasr"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("SPEAK_LIVE_COHERE", tt.cohereFlag)
+			t.Setenv("SPEAK_LIVE_MAYA", tt.mayaFlag)
+			got := livePreviewModels(tt.tinyAvailable, tt.crispPresent, tt.asrURL, tt.mayaURL)
+			if !slices.Equal(got, tt.want) {
+				t.Fatalf("live models = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
 
 func TestLiveEventsReplacePartialsAndKeepCommits(t *testing.T) {
 	tiny := tinyASRLiveEvents()

@@ -10,7 +10,7 @@ Compose container runs the UI and both model engines; no GPU dependency.
 - Direct API: `POST https://speak.example.com/v1/transcribe` (public, Bearer key required; `model=cohere` default or `model=maya`)
 - Stack: native Compose at `/opt/speak` · one `speak` container running the UI and both
   engines on container loopback (`127.0.0.1:8080` Cohere, `127.0.0.1:8081` Maya)
-- Image: `speak:1.8.0`,
+- Image: `speak:1.8.1`,
   built on `crispasr:0.8.57-cpu` with a static UI binary and a small shell supervisor
 - Runtime: CrispASR 0.8.57 CPU build, `cohere_v2` and `qwen3` backends
 - Models: `CohereLabs/cohere-transcribe-2.0-nano` (Q4_K, 271 MiB) and
@@ -209,7 +209,7 @@ No separate API hostname is routed; only the UI host is published.
 Build and deploy through native Compose:
 
 ```bash
-docker build --network host -t speak:1.8.0 .
+docker build --network host -t speak:1.8.1 .
 sudo cp compose.yaml /opt/speak/docker-compose.yaml
 docker compose -f /opt/speak/docker-compose.yaml config
 docker compose -f /opt/speak/docker-compose.yaml up -d
@@ -414,8 +414,12 @@ results, not a local accuracy benchmark.
 
 ### Live microphone preview
 
-TinyASR uses its native streaming session. Cohere and Maya use CrispASR’s
-local rolling decoder. The same-origin `/api/live` WebSocket accepts bounded
+TinyASR uses its native streaming session and is the only default live
+preview model. Cohere and Maya use final transcription after Stop by default.
+Deployments can explicitly opt either model into CrispASR’s local rolling
+decoder via the UI process environment: `SPEAK_LIVE_COHERE=true` or
+`SPEAK_LIVE_MAYA=true`. The page and `/api/live` use the same capability list.
+The same-origin `/api/live` WebSocket accepts bounded
 16 kHz PCM while recording; it opens no separate engine listener. Speak permits
 one live preview at a time, with its own hourly limit and a 20-second idle
 timeout. While paused the browser sends keepalives, not microphone samples.
@@ -423,11 +427,11 @@ The recorder remains usable if the preview is busy or disconnected, and
 normal queued transcription finishes and saves the note after Stop. The
 preview itself is never saved.
 
-To troubleshoot, test the picker, start a recording, and confirm preview
-text arrives before Stop. Test Pause, Stop, and fallback with the live
-request blocked. `SPEAK_LIVE_MAYA=false` disables the Maya preview without
-changing Maya uploads or saved recordings. Roll back by restoring the prior
-Compose image and configuration.
+To troubleshoot, switch between TinyASR, Cohere and Maya and check the
+selected model’s note in Settings. Confirm TinyASR shows text before Stop
+and that a final-only model never opens a live request. Test Pause, Stop,
+and fallback with the live request blocked. Roll back by restoring the
+prior Compose image and configuration.
 
 ## Checksums
 

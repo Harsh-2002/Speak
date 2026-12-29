@@ -463,7 +463,7 @@ input:focus-visible,
 .live-preview-status {
   margin: 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
 }
 .live-preview-text {
   max-height: 5em;
@@ -603,11 +603,9 @@ body[data-state="paused"] .status-main {
 .status-sub {
   margin-top: 2px;
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.3;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 
 .wave {
@@ -643,6 +641,9 @@ body[data-state="paused"] .wave span {
   gap: 0;
 }
 
+body[data-state="permission"] #upload,
+body[data-state="permission"] #search-quick,
+body[data-state="permission"] #settings,
 body[data-state="recording"] #upload,
 body[data-state="recording"] #search-quick,
 body[data-state="recording"] #settings,
@@ -1287,10 +1288,6 @@ body[data-state="paused"] #pause {
     font-size: 17px;
   }
 
-  .status-sub {
-    font-size: 11px;
-  }
-
   .entry-action {
     width: 42px;
     height: 42px;
@@ -1333,19 +1330,22 @@ body[data-state="paused"] #pause {
 }
 
 @media (max-width: 380px) {
-  .status-sub {
-    display: none;
-  }
-
-  .composer-actions .icon-button {
-    width: 38px;
-    height: 38px;
-  }
-
   #search-quick {
     display: none !important;
   }
+}
 
+@media (pointer: coarse) {
+  .icon-button,
+  .entry-action {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .chip,
+  .sheet-tab {
+    min-height: 44px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -19,6 +19,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1275,16 +1276,8 @@ func newServer(asrURL, mayaURL, apiKey string) *http.Server {
 	}{}
 	if tiny != nil {
 		speech.TinyASRLanguages = tiny.codes
-		speech.LiveModels = append(speech.LiveModels, "tinyasr")
 	}
-	crispLive := tinyASRFilePresent(crispBinary)
-	if crispLive && asrURL != "" {
-		speech.LiveModels = append(speech.LiveModels, "cohere")
-	}
-	mayaLive := crispLive && mayaURL != "" && env("SPEAK_LIVE_MAYA", "true") == "true"
-	if mayaLive {
-		speech.LiveModels = append(speech.LiveModels, "maya")
-	}
+	speech.LiveModels = livePreviewModels(tiny != nil, tinyASRFilePresent(crispBinary), asrURL, mayaURL)
 	speechJSON, _ := json.Marshal(speech)
 	speechConfig := html.EscapeString(string(speechJSON))
 	go resources.run()
@@ -1294,10 +1287,13 @@ func newServer(asrURL, mayaURL, apiKey string) *http.Server {
 	mux.HandleFunc("/v1/transcribe", keyed)
 	mux.HandleFunc("/api/live", liveHandler(func(r *http.Request) (liveSource, bool) {
 		model := r.URL.Query().Get("model")
+		if !slices.Contains(speech.LiveModels, model) {
+			return liveSource{}, false
+		}
 		language := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("language")))
 		switch model {
 		case "tinyasr":
-			if tiny != nil && tiny.models[language] != "" {
+			if tiny.models[language] != "" {
 				return liveSource{
 					command: tiny.binary,
 					args:    []string{tiny.models[language], tiny.vad, language, "--live"},
@@ -1305,11 +1301,11 @@ func newServer(asrURL, mayaURL, apiKey string) *http.Server {
 				}, true
 			}
 		case "cohere":
-			if crispLive && asrURL != "" && validCohereLanguage(language) {
+			if validCohereLanguage(language) {
 				return crispLiveSource(crispBinary, model, language, nil), true
 			}
 		case "maya":
-			if mayaLive && (language == "hi" || language == "hinglish") {
+			if language == "hi" || language == "hinglish" {
 				return crispLiveSource(crispBinary, model, language, mayaRomanizer), true
 			}
 		}

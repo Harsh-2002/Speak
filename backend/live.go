@@ -17,6 +17,20 @@ import (
 
 const livePCMBytesPerSecond = 16000 * 2
 
+func livePreviewModels(tinyAvailable, crispAvailable bool, asrURL, mayaURL string) []string {
+	var models []string
+	if tinyAvailable {
+		models = append(models, "tinyasr")
+	}
+	if crispAvailable && asrURL != "" && env("SPEAK_LIVE_COHERE", "false") == "true" {
+		models = append(models, "cohere")
+	}
+	if crispAvailable && mayaURL != "" && env("SPEAK_LIVE_MAYA", "false") == "true" {
+		models = append(models, "maya")
+	}
+	return models
+}
+
 type liveSource struct {
 	command string
 	args    []string
