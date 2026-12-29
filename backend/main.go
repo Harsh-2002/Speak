@@ -584,11 +584,6 @@ func release(slots chan struct{}) {
 	}
 }
 
-type ipState struct {
-	active int
-	hits   []time.Time
-}
-
 type globalLimiter struct {
 	mu    sync.Mutex
 	hits  []time.Time
@@ -596,6 +591,10 @@ type globalLimiter struct {
 }
 
 func (g *globalLimiter) admit(now time.Time) (bool, int) {
+	return g.check(now, true)
+}
+
+func (g *globalLimiter) check(now time.Time, consume bool) (bool, int) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	cutoff := now.Add(-time.Hour)
@@ -607,13 +606,11 @@ func (g *globalLimiter) admit(now time.Time) (bool, int) {
 	}
 	g.hits = kept
 	if len(g.hits) >= g.limit {
-		retry := int(g.hits[0].Add(time.Hour).Sub(now).Seconds()) + 1
-		if retry < 1 {
-			retry = 1
-		}
-		return false, retry
+		return false, retryInSeconds(g.hits[0].Add(time.Hour), now)
 	}
-	g.hits = append(g.hits, now)
+	if consume {
+		g.hits = append(g.hits, now)
+	}
 	return true, 0
 }
 
@@ -1153,44 +1150,6 @@ func (q *queueTracker) status(id string) (string, int, int, bool) {
 	return "", 0, len(q.waiting), false
 }
 
-func admitIP(states map[string]*ipState, mu *sync.Mutex, ip string) (bool, int) {
-	mu.Lock()
-	defer mu.Unlock()
-	now := time.Now()
-	cutoff := now.Add(-time.Hour)
-	state := states[ip]
-	if state == nil {
-		state = &ipState{}
-		states[ip] = state
-	}
-	kept := state.hits[:0]
-	for _, hit := range state.hits {
-		if hit.After(cutoff) {
-			kept = append(kept, hit)
-		}
-	}
-	state.hits = kept
-	if state.active > 0 || len(state.hits) >= 6 {
-		return false, 60
-	}
-	state.active++
-	state.hits = append(state.hits, now)
-	return true, 0
-}
-
-func releaseIP(states map[string]*ipState, mu *sync.Mutex, ip string) {
-	mu.Lock()
-	defer mu.Unlock()
-	if state := states[ip]; state != nil {
-		if state.active > 0 {
-			state.active--
-		}
-		if state.active == 0 && len(state.hits) == 0 {
-			delete(states, ip)
-		}
-	}
-}
-
 func cleanupFiles(files ...*os.File) {
 	for _, file := range files {
 		if file == nil {
@@ -1261,10 +1220,12 @@ func newServer(asrURL, mayaURL, apiKey string) *http.Server {
 	uploadSlots := make(chan struct{}, 2)
 	workerSlot := make(chan struct{}, 1)
 	queueSlots := make(chan struct{}, 6)
-	var ipMu sync.Mutex
-	ipStates := make(map[string]*ipState)
 	tracker := &queueTracker{}
 	global := &globalLimiter{limit: globalRequestsPerHour()}
+	admission := browserAdmission{
+		global: global, slots: queueSlots, states: make(map[string]*ipState),
+		ipLimit: envInt("BROWSER_REQUESTS_PER_IP_PER_HOUR", 12, 1),
+	}
 	started := time.Now()
 	stats := newTelemetry()
 	resources := &resourceMonitor{asrURL: asrURL}
@@ -1509,6 +1470,14 @@ func newServer(asrURL, mayaURL, apiKey string) *http.Server {
 		})
 	})
 
+	mux.HandleFunc("GET /api/transcribe/availability", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		if block := admission.check(clientIP(r), false); block != nil {
+			block.respond(w)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 	mux.HandleFunc("/api/transcribe", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			w.Header().Set("Allow", "POST")
@@ -1532,35 +1501,20 @@ func newServer(asrURL, mayaURL, apiKey string) *http.Server {
 			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "audio is too large"})
 			return
 		}
-		if allowed, retry := global.admit(time.Now()); !allowed {
-			stats.reject("global_limit")
-			w.Header().Set("Retry-After", strconv.Itoa(retry))
-			writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "the hourly service limit has been reached; try again later"})
-			return
-		}
-
 		ip := clientIP(r)
-		if allowed, retry := admitIP(ipStates, &ipMu, ip); !allowed {
-			stats.reject("ip_limit")
-			w.Header().Set("Retry-After", strconv.Itoa(retry))
-			writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "too many requests; try again later"})
+		if block := admission.check(ip, true); block != nil {
+			reason := block.code
+			if reason == "ip_busy" {
+				reason = "ip_limit"
+			}
+			stats.reject(reason)
+			block.respond(w)
 			return
 		}
-		defer releaseIP(ipStates, &ipMu, ip)
-
-		select {
-		case queueSlots <- struct{}{}:
-			defer release(queueSlots)
-		default:
-			stats.reject("queue_full")
-			w.Header().Set("Retry-After", "30")
-			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "the queue is full; try again"})
-			return
-		}
+		defer admission.release(ip)
 		if !acquire(r.Context(), uploadSlots, 30*time.Second) {
 			stats.reject("busy")
-			w.Header().Set("Retry-After", "30")
-			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "the service is busy; try again"})
+			admissionBlock{503, "busy", "Speak is busy receiving other uploads.", 30}.respond(w)
 			return
 		}
 		uploadHeld := true

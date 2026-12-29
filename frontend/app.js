@@ -229,9 +229,10 @@
     return d.toLocaleDateString(undefined, { month: "long", year: "numeric" });
   }
 
-  function setStatus(main, sub) {
+  function setStatus(main, sub = "") {
     els.statusMain.textContent = main;
     els.statusSub.textContent = sub;
+    els.statusSub.hidden = !sub;
   }
 
   function idleStatus() {
@@ -239,7 +240,7 @@
       setStatus(entries.length ? "Record another note" : "Tap to record", "Offline · transcription needs a connection.");
       return;
     }
-    setStatus(entries.length ? "Record another note" : "Tap to record", "Audio is deleted after transcription.");
+    setStatus(entries.length ? "Record another note" : "Tap to record");
   }
 
   function setState(next) {
@@ -248,7 +249,7 @@
     const busy = next === "transcribing" || next === "uploading" || next === "finalizing";
     const active = next === "recording" || next === "paused";
 
-    els.mic.setAttribute("aria-disabled", String(busy || next === "permission"));
+    els.mic.setAttribute("aria-disabled", String(!active && next !== "idle"));
     els.mic.setAttribute("aria-pressed", active ? "true" : "false");
     els.mic.setAttribute("aria-label", active ? "Stop recording" : busy ? "Transcribing" : "Start recording");
     setUse(els.micIcon, active ? "#i-stop" : "#i-mic");
@@ -257,7 +258,9 @@
     els.progress.hidden = !(next === "uploading" || next === "transcribing");
     els.wave.hidden = !active;
 
-    if (next === "permission") setStatus("Waiting for microphone", "Allow access in your browser.");
+    if (next === "checking") setStatus("Checking availability…");
+    else if (next === "preparing") setStatus("Checking audio…");
+    else if (next === "permission") setStatus("Waiting for microphone", "Allow access in your browser.");
     else if (next === "recording") {
       els.pause.setAttribute("aria-label", "Pause recording");
       setUse(els.pauseIcon, "#i-pause");
@@ -310,13 +313,13 @@
     els.progressFill.style.width = "0";
   }
 
-  function showError(message, retryable) {
+  function showError(message, retryable, title = "Couldn’t transcribe") {
     els.error.hidden = false;
     els.errorText.textContent = message;
-    els.errorAction.hidden = !retryable;
+    els.errorAction.hidden = false;
     els.errorAction.textContent = retryable ? "Retry" : "Dismiss";
     if (!retryable) lastAttempt = null;
-    setStatus("Couldn’t transcribe", retryable ? "Try again." : "Dismiss to continue.");
+    setStatus(title);
   }
 
   function hideError() {
@@ -466,11 +469,11 @@
     const actions = document.createElement("div");
     actions.className = "entry-actions";
     actions.append(
-      entryAction(`Copy transcript${suffix}`, "#i-copy", (button) => copyText(entry.text, button)),
+      entryAction(`Delete transcript${suffix}`, "#i-trash", () => deleteEntry(entry)),
       entryAction(`Download transcript${suffix}`, "#i-download", () =>
         downloadText(entryFilename(entry), `${entry.text}\n`)
       ),
-      entryAction(`Delete transcript${suffix}`, "#i-trash", () => deleteEntry(entry))
+      entryAction(`Copy transcript${suffix}`, "#i-copy", (button) => copyText(entry.text, button))
     );
     head.appendChild(actions);
 
@@ -1024,7 +1027,7 @@
     }
   }
 
-  function stopLivePreview() {
+  function stopLivePreview(keepText = false) {
     if (livePreview) {
       const preview = livePreview;
       livePreview = null;
@@ -1035,6 +1038,7 @@
       if (preview.node) preview.node.port.onmessage = null;
       preview.socket.close();
     }
+    if (keepText) return;
     $("live-preview").hidden = true;
     $("live-preview-text").hidden = true;
     $("live-preview-text").textContent = "";
@@ -1052,9 +1056,9 @@
     const status = $("live-preview-status");
     const text = $("live-preview-text");
     panel.hidden = false;
+    scrollToLatest("auto");
     const unavailable = () => {
-      stopLivePreview();
-      panel.hidden = false;
+      stopLivePreview(true);
       status.textContent = "Live preview is unavailable. Your recording continues.";
     };
     if (!context?.audioWorklet || context.sampleRate !== 16000 || !window.WebSocket) {
@@ -1109,10 +1113,9 @@
           const update = JSON.parse(data);
           if (typeof update.text !== "string") return;
           if (text.textContent === update.text) return;
-          const follow = text.scrollHeight - text.clientHeight - text.scrollTop < 8;
           text.textContent = update.text;
           text.hidden = !update.text;
-          if (follow) text.scrollTop = text.scrollHeight;
+          if (pinnedToLatest) scrollToLatest("auto");
         } catch (error) {
           unavailable();
         }
@@ -1138,7 +1141,10 @@
       audioCtx = null;
     }
     if (stream) {
-      stream.getTracks().forEach((track) => track.stop());
+      stream.getTracks().forEach((track) => {
+        track.onended = null;
+        track.stop();
+      });
       stream = null;
     }
     if (wakeLock && wakeLock.release) {
@@ -1151,13 +1157,42 @@
   }
 
   async function requestWakeLock() {
+    if (!("wakeLock" in navigator)) return;
+    const capture = stream;
     try {
-      if ("wakeLock" in navigator) wakeLock = await navigator.wakeLock.request("screen");
+      const lock = await navigator.wakeLock.request("screen");
+      if (stream === capture) wakeLock = lock;
+      else await lock.release();
     } catch (error) {
-      wakeLock = null;
+      /* Recording works without a wake lock. */
     }
   }
 
+  function admissionMessage(payload, retryHeader) {
+    const seconds = Number(payload.retry_after_seconds || retryHeader);
+    const unit = seconds < 60 ? "second" : "minute";
+    const wait = seconds < 60 ? seconds : Math.ceil(seconds / 60);
+    return Number.isFinite(seconds) && seconds > 0
+      ? `${payload.error} Try again in about ${wait} ${unit}${wait === 1 ? "" : "s"}.`
+      : payload.error;
+  }
+  async function recordingBlock() {
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 5000);
+    try {
+      const response = await fetch("/api/transcribe/availability", { cache: "no-store", signal: controller.signal });
+      if (response.status === 204) return "";
+      const detail = await response.json();
+      if (detail.code && typeof detail.error === "string") {
+        return admissionMessage(detail, response.headers.get("Retry-After"));
+      }
+    } catch (error) {
+      // A failed check must not start the microphone.
+    } finally {
+      window.clearTimeout(timeout);
+    }
+    return "Couldn’t check transcription availability. Check your connection and try again.";
+  }
   async function startRecording() {
     if (state !== "idle") return;
     hideError();
@@ -1166,14 +1201,24 @@
       return;
     }
     const selected = { ...settings };
-    setState("permission");
+    setState("checking");
     try {
       const Audio = window.AudioContext || window.webkitAudioContext;
       audioCtx = new Audio(liveModels.has(selected.model) ? { sampleRate: 16000 } : undefined);
-      await audioCtx.resume();
+      // Unlock audio from the tap, but wait for admission before requesting mic access.
+      audioCtx.resume().catch(() => {});
     } catch (error) {
       audioCtx = null;
     }
+    const block = await recordingBlock();
+    if (block) {
+      cleanupCapture();
+      setState("idle");
+      showError(block, Boolean(lastAttempt), "Recording unavailable");
+      return;
+    }
+    if (searching) closeSearch();
+    setState("permission");
     try {
       stream = await navigator.mediaDevices.getUserMedia({
         audio: {
@@ -1187,12 +1232,12 @@
       if (audioCtx) audioCtx.close().catch(() => {});
       audioCtx = null;
       setState("idle");
-      showError(
-        error && error.name === "NotAllowedError"
-          ? "Microphone access is blocked. Allow it in your browser settings, then try again."
-          : "No microphone is available.",
-        false
-      );
+      const message = error?.name === "NotAllowedError"
+        ? "Allow microphone access in your browser’s settings for this site, then try again."
+        : error?.name === "NotFoundError"
+          ? "No microphone was found. Connect one and try again."
+          : "Couldn’t open the microphone. If another app is using it, close that app and try again.";
+      showError(message, Boolean(lastAttempt), "Microphone unavailable");
       return;
     }
 
@@ -1220,7 +1265,15 @@
         track.onended = handleRecorderError;
       });
     }
-    recorder.start(1000);
+    try {
+      recorder.start(1000);
+    } catch (error) {
+      cleanupCapture();
+      recorder = null;
+      setState("idle");
+      showError("Recording couldn’t start in this browser.", Boolean(lastAttempt), "Recording unavailable");
+      return;
+    }
     captureSettings = selected;
     startedAt = Date.now();
     pausedAt = 0;
@@ -1259,6 +1312,7 @@
     if (chunks.length) {
       interrupted = true;
       finalizing = true;
+      setState("finalizing");
       setStatus("Recording interrupted", "Kept what was captured.");
       try {
         if (recorder && recorder.state !== "inactive") recorder.stop();
@@ -1358,7 +1412,10 @@
       stopQueueWatch();
       const data = xhr.response && typeof xhr.response === "object" ? xhr.response : null;
       if (xhr.status < 200 || xhr.status >= 300) {
-        failTranscription(mapError(xhr.status, data));
+        const message = (xhr.status === 429 || xhr.status === 503) && data?.code && typeof data.error === "string"
+          ? `${admissionMessage(data, xhr.getResponseHeader("Retry-After"))} Your audio is ready to retry.`
+          : mapError(xhr.status, data);
+        failTranscription(message);
         return;
       }
       const text = data && typeof data.text === "string" ? data.text.trim() : "";
@@ -1512,7 +1569,7 @@
   }
 
   function handleFile(file) {
-    if (!file) return;
+    if (!file || state !== "idle") return;
     hideError();
     const lower = file.name.toLowerCase();
     if (!ALLOWED_EXTENSIONS.some((extension) => lower.endsWith(extension))) {
@@ -1527,12 +1584,15 @@
       showError("That file is empty.", false);
       return;
     }
+    const selected = { ...settings };
+    setState("preparing");
     getAudioDuration(file).then((durationMs) => {
       if (durationMs > MAX_RECORD_MS) {
+        setState("idle");
         showError("That file is longer than 10 minutes. Try a shorter clip.", false);
         return;
       }
-      transcribe(file, durationMs, file.name, null);
+      transcribe(file, durationMs, file.name, null, selected);
     });
   }
 
@@ -1626,6 +1686,8 @@
     els.confirmCancel.addEventListener("click", () => els.confirm.close());
     els.confirmDelete.addEventListener("click", doClearAll);
     els.errorAction.addEventListener("click", () => {
+      if (state !== "idle") return;
+      els.mic.focus({ preventScroll: true });
       if (els.errorAction.textContent === "Retry" && lastAttempt) {
         const attempt = lastAttempt;
         hideError();
@@ -1719,7 +1781,7 @@
     });
 
     window.addEventListener("beforeunload", (event) => {
-      if (state === "recording" || state === "paused" || state === "uploading" || state === "transcribing") {
+      if (["recording", "paused", "finalizing", "preparing", "uploading", "transcribing"].includes(state) || lastAttempt) {
         event.preventDefault();
         event.returnValue = "";
       }

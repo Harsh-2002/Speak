@@ -113,13 +113,13 @@
         <div id="entries"></div>
         <p class="no-results" id="no-results" hidden></p>
       </section>
+      <section id="live-preview" class="live-preview" aria-label="Live transcript preview" hidden>
+        <p id="live-preview-status" class="live-preview-status" role="status"></p>
+        <p id="live-preview-text" class="live-preview-text" dir="auto" hidden></p>
+      </section>
     </section>
 
     <section class="composer" id="composer" aria-label="Recorder">
-      <section id="live-preview" class="live-preview" aria-label="Live transcript preview" hidden>
-        <p id="live-preview-status" class="live-preview-status" role="status"></p>
-        <p id="live-preview-text" class="live-preview-text" dir="auto" tabindex="0" aria-label="Live transcript text" hidden></p>
-      </section>
       <div class="composer-main">
         <button class="mic-button" id="mic" type="button" aria-label="Start recording" aria-pressed="false">
           <svg class="icon" aria-hidden="true"><use id="mic-icon" href="#i-mic"/></svg>
@@ -128,7 +128,7 @@
 
         <div class="status">
           <div class="status-main" id="status-main">Tap to record</div>
-          <div class="status-sub" id="status-sub">Audio is deleted after transcription.</div>
+          <div class="status-sub" id="status-sub" hidden></div>
         </div>
 
         <div class="wave" id="wave" aria-hidden="true">
@@ -241,6 +241,7 @@
           <p>Audio is uploaded to this server, transcribed, and deleted after processing. We never store it or use it to train any model. Transcripts stay in this browser; storage is not encrypted at rest.</p>
           <p>Free and shared · up to 10 minutes and 64 MB per note. Models that support live preview send audio while you record. Keep this screen open until the transcript is saved.</p>
           <p>Uploads: WebM, M4A/MP4, MP3, WAV, OGG, FLAC.</p>
+          <p>Safari keeps asking for the mic? Open the page menu → Website Settings → Microphone → Allow for this site.</p>
           <p><a class="inline-link" href="/stats">Service stats</a></p>
         </section>
       </section>

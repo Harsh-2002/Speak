@@ -10,7 +10,7 @@ Compose container runs the UI and both model engines; no GPU dependency.
 - Direct API: `POST https://speak.example.com/v1/transcribe` (public, Bearer key required; `model=cohere` default or `model=maya`)
 - Stack: native Compose at `/opt/speak` · one `speak` container running the UI and both
   engines on container loopback (`127.0.0.1:8080` Cohere, `127.0.0.1:8081` Maya)
-- Image: `speak:1.8.1`,
+- Image: `speak:1.8.2`,
   built on `crispasr:0.8.57-cpu` with a static UI binary and a small shell supervisor
 - Runtime: CrispASR 0.8.57 CPU build, `cohere_v2` and `qwen3` backends
 - Models: `CohereLabs/cohere-transcribe-2.0-nano` (Q4_K, 271 MiB) and
@@ -209,7 +209,7 @@ No separate API hostname is routed; only the UI host is published.
 Build and deploy through native Compose:
 
 ```bash
-docker build --network host -t speak:1.8.1 .
+docker build --network host -t speak:1.8.2 .
 sudo cp compose.yaml /opt/speak/docker-compose.yaml
 docker compose -f /opt/speak/docker-compose.yaml config
 docker compose -f /opt/speak/docker-compose.yaml up -d
@@ -253,9 +253,18 @@ upload-size checks; the UI inserts the upstream key server-side.
 | `GET /` on `speak` | none (public) | web UI |
 | `POST /api/transcribe` on `speak` | none (public, queued/rate-limited) | UI proxy → Cohere or Maya, key injected server-side |
 | `GET /api/health` on `speak` | none (public) | UI + both engine health |
+| `GET /api/transcribe/availability` on `speak` | none (public) | `204` if a browser upload could be admitted now; otherwise `429` or `503` with a reason and `Retry-After` |
 | `GET /api/stats` on `speak` | none (public) | public aggregate service metrics |
 | `GET /stats` on `speak` | none (public) | visual stats dashboard |
 | `GET /api/queue/{job}` on `speak` | none (public) | queue position only; `X-Job-Id` is sent by the UI |
+
+Browser audio uploads default to 12 submissions per IP per rolling hour
+(`BROWSER_REQUESTS_PER_IP_PER_HOUR`), one in flight per IP, and 60 per
+rolling hour for the service (`GLOBAL_REQUESTS_PER_HOUR`). Unavailable
+preflights and requests rejected at admission do not spend a request.
+The preflight takes no slot and does not reserve capacity; a later upload can
+still be blocked if availability changes. The browser keeps the audio in the
+open tab for retry. The keyed route and live preview have separate controls.
 | `POST /v1/transcribe` on `speak` | Bearer | Shortcut/direct API; `model=cohere` (default) or `model=maya` |
 | `GET /internal/stats` on container loopback | none (not routed) | aggregate metrics plus limits and process detail |
 
