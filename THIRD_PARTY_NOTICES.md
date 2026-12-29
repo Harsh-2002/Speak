@@ -5,6 +5,10 @@ weights are not stored in this repository.
 
 - **CrispASR** (MIT) — CPU/GPU ggml ASR runtime, including `cohere_v2` and `qwen3` backends.
   https://github.com/CrispStrobe/CrispASR
+- **FFmpeg 9.1** (LGPL-2.1-or-later) — audio decoding and duration probing, built with a
+  minimal audio-only component set. Its license files are installed at
+  `/opt/speak/licenses/ffmpeg-LICENSE.md` and `/opt/speak/licenses/ffmpeg-COPYING.LGPLv2.1`.
+  https://ffmpeg.org/
 - **Cohere Transcribe 2.0 Nano** (Apache-2.0) — model weights quantized to Q4_K as
   `nano-q4.gguf`. https://huggingface.co/CohereLabs/cohere-transcribe-2.0
 - **Maya Transcribe** (Apache-2.0) — model weights converted from F16 GGUF and quantized

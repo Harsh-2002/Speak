@@ -128,9 +128,10 @@ text. Failed or missing auth returns 401; use a dedicated key from your password
 ## Build and test
 
 Requirements: Go 1.27+, Node (for `node --check`), Bash, Docker with a local
-`crispasr:0.8.57-cpu` CrispASR CPU base image, and the model files present on the host.
-The base image is an external prerequisite; the repository has one application
-Dockerfile and does not include CrispASR binaries or model weights.
+`crispasr:0.8.57-cpu` local CrispASR image, and the model files present on the host.
+The CrispASR image is a build-time source for the runtime binaries; the final image
+starts from pinned `debian:trixie-slim`, adds a minimal FFmpeg build, and does not
+include model weights. CrispASR binaries are not in this repository.
 
 ```bash
 # Tests and checks (from repo root)
@@ -140,7 +141,7 @@ node --check frontend/app.js
 bash -n single/run.sh
 
 # Application image (CrispASR base image must exist locally)
-docker build --network host -t speak:1.8.2 .
+docker build --network host -t speak:1.8.3 .
 ```
 
 ## Deployment
@@ -158,7 +159,7 @@ Copy `.env.example` to a protected `.env` or pass an env file; never commit it. 
 behind your own reverse proxy at `speak.example.com` (dummy URL; replace it with your
 domain). Host-specific deployment details are intentionally kept outside this repository.
 
-Image version: `speak:1.8.2` (see `Dockerfile`/`compose.yaml`).
+Image version: `speak:1.8.3` (see `Dockerfile`/`compose.yaml`).
 
 The browser offers the installed **TinyASR** packs as language and script
 choices. The complete 37-pack installation gives 94 choices. Cohere Nano
