@@ -141,7 +141,7 @@ node --check frontend/app.js
 bash -n single/run.sh
 
 # Application image (CrispASR base image must exist locally)
-docker build --network host -t speak:1.8.3 .
+docker build --network host -t speak:1.8.4 .
 ```
 
 ## Deployment
@@ -159,7 +159,7 @@ Copy `.env.example` to a protected `.env` or pass an env file; never commit it. 
 behind your own reverse proxy at `speak.example.com` (dummy URL; replace it with your
 domain). Host-specific deployment details are intentionally kept outside this repository.
 
-Image version: `speak:1.8.3` (see `Dockerfile`/`compose.yaml`).
+Image version: `speak:1.8.4` (see `Dockerfile`/`compose.yaml`).
 
 The browser offers the installed **TinyASR** packs as language and script
 choices. The complete 37-pack installation gives 94 choices. Cohere Nano

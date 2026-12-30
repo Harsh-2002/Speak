@@ -46,8 +46,8 @@ RUN curl -fsSLo ffmpeg.tar.xz "https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSI
         --enable-decoder=aac,aac_fixed,ac3,adpcm_ima_wav,adpcm_ms,alac,amrnb,amrwb,eac3,flac,gsm,gsm_ms,ilbc,mp3,mp3float,opus,pcm_alaw,pcm_f32be,pcm_f32le,pcm_f32le_planar,pcm_mulaw,pcm_s16be,pcm_s16le,pcm_s16le_planar,pcm_s24be,pcm_s24le,pcm_s24le_planar,pcm_s32be,pcm_s32le,pcm_s32le_planar,pcm_u8,speex,vorbis,wavpack \
         --enable-parser=aac,aac_latm,ac3,amr,flac,mpegaudio,opus,vorbis \
         --enable-filter=aformat,anull,aresample,asetpts,atrim,volume \
-        --enable-encoder=pcm_f32le \
-        --enable-muxer=pcm_f32le \
+        --enable-encoder=pcm_f32le,pcm_s16le \
+        --enable-muxer=pcm_f32le,pcm_s16le \
     && make -j"$(nproc)" \
     && install -s -m 0755 ffmpeg ffprobe /usr/local/bin/
 
@@ -66,7 +66,7 @@ ENV HOME=/tmp \
     MAX_UPLOAD_MB=70 \
     MAX_AUDIO_SECONDS=600 \
     GLOBAL_REQUESTS_PER_HOUR=60 \
-    APP_VERSION=1.8.3
+    APP_VERSION=1.8.4
 
 WORKDIR /opt/speak
 COPY --from=ui /speak /opt/speak/speak

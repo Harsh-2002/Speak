@@ -10,7 +10,7 @@ Compose container runs the UI and both model engines; no GPU dependency.
 - Direct API: `POST https://speak.example.com/v1/transcribe` (public, Bearer key required; `model=cohere` default or `model=maya`)
 - Stack: native Compose at `/opt/speak` · one `speak` container running the UI and both
   engines on container loopback (`127.0.0.1:8080` Cohere, `127.0.0.1:8081` Maya)
-- Image: `speak:1.8.3`, a single minimized runtime based on pinned
+- Image: `speak:1.8.4`, a single minimized runtime based on pinned
   `debian:trixie-slim` with the UI binary, TinyASR executable, required CrispASR
   runtime files and minimal audio-only FFmpeg 9.1 binaries, plus a small shell supervisor
 - Runtime: CrispASR 0.8.57 CPU build, `cohere_v2` and `qwen3` backends
@@ -210,13 +210,13 @@ No separate API hostname is routed; only the UI host is published.
 Build and deploy through native Compose:
 
 ```bash
-docker build --network host -t speak:1.8.3 .
+docker build --network host -t speak:1.8.4 .
 sudo cp compose.yaml /opt/speak/docker-compose.yaml
 docker compose -f /opt/speak/docker-compose.yaml config
 docker compose -f /opt/speak/docker-compose.yaml up -d
 ```
 
-The local `crispasr:0.8.57-cpu` image is a build prerequisite: the Dockerfile copies only the required runtime executables and libraries into a clean Debian runtime, excluding `crispasr-quantize` and the full Debian FFmpeg dependency tree. The repository has one multi-stage `Dockerfile`; CrispASR binaries, FFmpeg source and model weights are not committed here. The build downloads pinned FFmpeg 9.1, verifies its SHA-256 and builds audio-only static libraries and programs.
+The local `crispasr:0.8.57-cpu` image is a build prerequisite: the Dockerfile copies only the required runtime executables and libraries into a clean Debian runtime, excluding `crispasr-quantize` and the full Debian FFmpeg dependency tree. The repository has one multi-stage `Dockerfile`; CrispASR binaries, FFmpeg source and model weights are not committed here. The build downloads pinned FFmpeg 9.1, verifies its SHA-256 and builds audio-only static libraries and programs. Keep both raw PCM outputs for CrispASR's `.m4a` fallback (`s16le`) and TinyASR (`f32le`); verify an iPhone `.m4a` through keyed Cohere and Maya after changing FFmpeg components.
 
 The supervisor starts Cohere on `127.0.0.1:8080` and Maya on `127.0.0.1:8081`, waits for
 both health endpoints, then starts the UI on `0.0.0.0:3000` (the only exposed port). If
